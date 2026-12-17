@@ -812,3 +812,99 @@ describe("header numbers with trailing text", () => {
     expect(performance.now() - started).toBeLessThan(200);
   });
 });
+
+describe("NPOINTS is checked per table (1.1.1)", () => {
+  const head = [
+    "##TITLE=T",
+    "##DATA TYPE=INFRARED SPECTRUM",
+    "##FIRSTX=1",
+    "##LASTX=3",
+    "##NPOINTS=3",
+    "##XYDATA=(X++(Y..Y))",
+    "1 1 2 3",
+  ];
+
+  it("ignores a later PEAK TABLE NPOINTS", () => {
+    const text = [...head, "##NPOINTS=1", "##PEAK TABLE=(XY..XY)", "2,5", "##END=", ""].join("\n");
+    expect(Array.from(readJcamp(text)[0]!.y)).toEqual([1, 2, 3]);
+  });
+
+  it("ignores NPOINTS inside an NTUPLES section", () => {
+    const text = [
+      ...head,
+      "##NTUPLES=NMR SPECTRUM",
+      "##PAGE=N=1",
+      "##NPOINTS=5",
+      "##DATA TABLE=(X++(R..R)), XYDATA",
+      "1 1 2 3 4 5",
+      "##END NTUPLES=NMR SPECTRUM",
+      "##END=",
+      "",
+    ].join("\n");
+    expect(Array.from(readJcamp(text)[0]!.y)).toEqual([1, 2, 3]);
+  });
+
+  it("applies the block NPOINTS only to the table it precedes", () => {
+    const text = [...head, "##XYPOINTS=(XY..XY)", "1,5 2,6", "##END=", ""].join("\n");
+    const blocks = readJcamp(text);
+    expect(blocks.map((b) => b.y.length)).toEqual([3, 2]);
+  });
+
+  it("still rejects a mismatch on the table an NPOINTS precedes", () => {
+    const text = head.join("\n").replace("NPOINTS=3", "NPOINTS=4") + "\n##END=\n";
+    expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+  });
+
+  it("skips an empty table before the count check", () => {
+    const empty = [
+      "##TITLE=E",
+      "##DATA TYPE=INFRARED SPECTRUM",
+      "##NPOINTS=3",
+      "##XYDATA=(X++(Y..Y))",
+      "##XYPOINTS=(XY..XY)",
+      "1,5 2,6",
+      "##END=",
+      "",
+    ].join("\n");
+    const blocks = readJcamp(empty);
+    expect(blocks).toHaveLength(1);
+    expect(Array.from(blocks[0]!.y)).toEqual([5, 6]);
+  });
+
+  it("skips an empty placeholder table in a LINK", () => {
+    const child = [
+      "##TITLE=E",
+      "##DATA TYPE=INFRARED SPECTRUM",
+      "##NPOINTS=3",
+      "##XYDATA=(X++(Y..Y))",
+      "##END=",
+      "",
+    ].join("\n");
+    const good = block({ data: ["1,5 2,6"], table: "XYPOINTS=(XY..XY)", npoints: 2 });
+    const blocks = readJcamp(link([child, good]));
+    expect(blocks).toHaveLength(1);
+    expect(Array.from(blocks[0]!.y)).toEqual([5, 6]);
+  });
+});
+
+describe("missing ##END needs a complete last line (1.1.1)", () => {
+  const text = (tail: string): string =>
+    [
+      "##TITLE=T",
+      "##DATA TYPE=INFRARED SPECTRUM",
+      "##FIRSTX=1",
+      "##LASTX=3",
+      "##NPOINTS=3",
+      "##XYDATA=(X++(Y..Y))",
+      tail,
+    ].join("\n");
+
+  it("throws truncated when the last data line may be cut", () => {
+    const e = thrown(() => readJcamp(text("1 10 20 30")));
+    expect(e.message).toContain("truncated");
+  });
+
+  it("reads when the last data line ends with a line break", () => {
+    expect(Array.from(readJcamp(text("1 10 20 30\n"))[0]!.y)).toEqual([10, 20, 30]);
+  });
+});
