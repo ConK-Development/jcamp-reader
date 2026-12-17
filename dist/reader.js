@@ -69,11 +69,27 @@ function textValue(rec, lines) {
     return parts.join("\n").trim();
 }
 const TABLE_LABELS = new Set(["XYDATA", "XYPOINTS", "PEAKTABLE", "PEAKASSIGNMENTS", "DATATABLE"]);
+/** A needed header: undefined when absent or empty, throws when unusable. */
 function header(block, name) {
     const v = block.labels.get(name);
     if (v === undefined || v.trim() === "")
         return undefined;
     return parseHeaderNumber(v);
+}
+/** An optional header that may be ignored: undefined when absent or unusable. */
+function optionalHeader(block, name) {
+    try {
+        return header(block, name);
+    }
+    catch {
+        return undefined;
+    }
+}
+function checkCount(block, count) {
+    const expected = optionalHeader(block, "NPOINTS");
+    if (expected !== undefined && expected !== count) {
+        throw new JcampError("BAD_DATA", `NPOINTS is ${expected} but the table holds ${count} points.`);
+    }
 }
 function buildX(n, firstX, lastX, xFactor, deltaX, lineX, lineIndex) {
     const x = new Float64Array(n);
@@ -102,13 +118,16 @@ function buildX(n, firstX, lastX, xFactor, deltaX, lineX, lineIndex) {
     if (idx.length === 0)
         throw new JcampError("BAD_DATA", "No abscissa values.");
     // One anchor cannot give a step: DELTAX (real units) or nothing.
-    if (idx.length === 1 && n > 1 && deltaX === undefined) {
-        throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+    let step = xFactor;
+    if (idx.length === 1 && n > 1) {
+        const dx = deltaX();
+        if (dx === undefined) {
+            throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+        }
+        if (!Number.isFinite(dx) || dx === 0)
+            throw new JcampError("BAD_DATA", "Invalid DELTAX.");
+        step = dx;
     }
-    if (idx.length === 1 && n > 1 && (!Number.isFinite(deltaX) || deltaX === 0)) {
-        throw new JcampError("BAD_DATA", "Invalid DELTAX.");
-    }
-    let step = deltaX ?? xFactor;
     let seg = 0;
     for (let i = 0; i < n; i++) {
         while (seg + 1 < idx.length && i >= idx[seg + 1])
@@ -128,23 +147,26 @@ function finishBlock(block, lines, budget, out) {
     const yUnits = block.labels.get("YUNITS") ?? "";
     for (const table of block.tables) {
         const dataLines = lines.slice(table.rec.start, table.rec.end);
-        const xFactor = header(block, "XFACTOR") ?? 1;
         const yFactor = header(block, "YFACTOR") ?? 1;
         if (table.kind === "xydata") {
             const decoded = decodeXyData(dataLines, budget);
             const n = decoded.y.length;
+            checkCount(block, n);
             if (n === 0)
                 continue;
+            const xFactor = header(block, "XFACTOR") ?? 1;
             const y = decoded.y;
             for (let i = 0; i < n; i++)
                 y[i] = y[i] * yFactor;
-            const x = buildX(n, header(block, "FIRSTX"), header(block, "LASTX"), xFactor, header(block, "DELTAX"), decoded.lineX, decoded.lineIndex);
+            const x = buildX(n, header(block, "FIRSTX"), header(block, "LASTX"), xFactor, () => header(block, "DELTAX"), decoded.lineX, decoded.lineIndex);
             out.push({ title, xUnits, yUnits, x, y });
         }
         else {
             const { x, y } = decodeXyPoints(dataLines, budget);
+            checkCount(block, x.length);
             if (x.length === 0)
                 continue;
+            const xFactor = header(block, "XFACTOR") ?? 1;
             for (let i = 0; i < x.length; i++) {
                 x[i] = x[i] * xFactor;
                 y[i] = y[i] * yFactor;
@@ -248,7 +270,23 @@ export function readJcamp(input, options = {}) {
         }
     }
     if (stack.length > 0) {
-        throw new JcampError("BAD_DATA", "Input ends before the block end (truncated).");
+        const open = stack[0];
+        const truncated = new JcampError("BAD_DATA", "Input ends before the block end (truncated).");
+        // A missing final ##END= is accepted only for a single block whose data is
+        // complete: every table's decoded count equals a usable ##NPOINTS.
+        if (stack.length !== 1 ||
+            open.tables.length === 0 ||
+            optionalHeader(open, "NPOINTS") === undefined) {
+            throw truncated;
+        }
+        try {
+            finishBlock(open, lines, budget, out);
+        }
+        catch (e) {
+            if (e instanceof JcampError && e.code === "BAD_DATA")
+                throw truncated;
+            throw e;
+        }
     }
     if (out.length === 0)
         throw new JcampError("NO_DATA", "No spectrum data found.");

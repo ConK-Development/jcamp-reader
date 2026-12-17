@@ -36,9 +36,16 @@ export class PointBudget {
 
 const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/** Parse a header number; a decimal comma is accepted when there is no dot. */
+/**
+ * Parse a header number. Only the first whitespace-delimited token is read, so
+ * trailing text such as `4000.0 cm-1` is ignored; a decimal comma is accepted
+ * when the token has no dot.
+ */
 export function parseHeaderNumber(raw: string): number {
-  let s = raw.trim();
+  const text = raw.trim();
+  let end = 0;
+  while (end < text.length && !/\s/.test(text[end] as string)) end++;
+  let s = text.slice(0, end);
   if (!s.includes(".") && s.includes(",")) s = s.replace(",", ".");
   if (!HEADER_NUMBER.test(s)) {
     throw new JcampError("BAD_DATA", "Invalid number in header.");

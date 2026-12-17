@@ -219,8 +219,8 @@ describe("X axis", () => {
     expect(Array.from(b!.x)).toEqual([100, 101, 102, 103, 104, 105, 106]);
   });
 
-  it("trusts the decoded count when NPOINTS disagrees", () => {
-    const [b] = readJcamp(block({ data: ["1 1 2 3 4"], firstX: 0, lastX: 3, npoints: 99 }));
+  it("reads when NPOINTS matches the decoded count", () => {
+    const [b] = readJcamp(block({ data: ["1 1 2 3 4"], firstX: 0, lastX: 3, npoints: 4 }));
     expect(b!.y).toHaveLength(4);
     expect(Array.from(b!.x)).toEqual([0, 1, 2, 3]);
   });
@@ -705,5 +705,110 @@ describe("x without FIRSTX/LASTX", () => {
   it("accepts a single point with one anchor", () => {
     const [b] = readJcamp(block({ data: ["10 7"] }));
     expect(Array.from(b!.x)).toEqual([10]);
+  });
+});
+
+describe("NPOINTS check", () => {
+  it("rejects decimal-comma data lines that decode to twice the points", () => {
+    const data = ["4000 0,1 0,2 0,3", "3997 0,4 0,5 0,6 0,7"];
+    const e = thrown(() => readJcamp(block({ data, firstX: 4000, lastX: 3994, npoints: 7 })));
+    expect(e.code).toBe("BAD_DATA");
+  });
+
+  it("rejects a table with dropped lines", () => {
+    const data = ["1 1 2 3", "4 4 5 6"];
+    const e = thrown(() => readJcamp(block({ data, firstX: 1, lastX: 9, npoints: 9 })));
+    expect(e.code).toBe("BAD_DATA");
+  });
+
+  it("rejects a mismatched XYPOINTS table", () => {
+    const e = thrown(() =>
+      readJcamp(block({ data: ["1 1 2 2"], table: "XYPOINTS=(XY..XY)", npoints: 3 })),
+    );
+    expect(e.code).toBe("BAD_DATA");
+  });
+
+  it("reads a correct NPOINTS for XYDATA and XYPOINTS", () => {
+    expect(readJcamp(block({ data: ["1 1 2 3"], firstX: 1, lastX: 3, npoints: 3 }))).toHaveLength(
+      1,
+    );
+    expect(
+      readJcamp(block({ data: ["1 1 2 2"], table: "XYPOINTS=(XY..XY)", npoints: 2 })),
+    ).toHaveLength(1);
+  });
+});
+
+describe("missing final ##END", () => {
+  const full = block({ data: ["1 1 2 3", "4 4 5"], firstX: 1, lastX: 5, npoints: 5 });
+  const noEnd = full.replace("##END=\n", "");
+
+  it("accepts a single block whose data is complete by NPOINTS", () => {
+    const [b] = readJcamp(noEnd);
+    expect(Array.from(b!.y)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("still throws truncated when the data is short of NPOINTS", () => {
+    const cut = noEnd.replace("4 4 5\n", "");
+    expect(thrown(() => readJcamp(cut)).code).toBe("BAD_DATA");
+  });
+
+  it("still throws truncated without NPOINTS", () => {
+    const e = thrown(() => readJcamp(noEnd.replace("##NPOINTS=5\n", "")));
+    expect(e.message).toContain("truncated");
+  });
+
+  it("still throws when a LINK child is open", () => {
+    const child = block({ data: ["1 1 2 3"], firstX: 1, lastX: 3, npoints: 3 });
+    const text = link([child.replace("##END=\n", "")]).replace("##END=\n", "");
+    expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+  });
+});
+
+describe("header numbers with trailing text", () => {
+  it("reads the leading number of FIRSTX, LASTX, factors and NPOINTS", () => {
+    const [b] = readJcamp(
+      block({
+        data: ["1 1 2 3"],
+        firstX: "4000.0 cm-1",
+        lastX: "4002.0 cm-1",
+        xFactor: "1.0 (cm-1)",
+        yFactor: "2.0 AU",
+        npoints: "3 points" as unknown as number,
+      }),
+    );
+    expect(Array.from(b!.x)).toEqual([4000, 4001, 4002]);
+    expect(Array.from(b!.y)).toEqual([2, 4, 6]);
+  });
+
+  it("requires the number to be the first token", () => {
+    const e = thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: "from 1.0", lastX: "5" })));
+    expect(e.code).toBe("BAD_DATA");
+    expect(e.message).toContain("Invalid number in header");
+  });
+
+  it("ignores unusable optional headers that are not needed", () => {
+    const [b] = readJcamp(
+      block({
+        data: ["1 1 2 3"],
+        firstX: 1,
+        lastX: 3,
+        npoints: "n/a" as unknown as number,
+        extra: ["##DELTAX=abc"],
+      }),
+    );
+    expect(b!.y).toHaveLength(3);
+  });
+
+  it("throws on an unusable DELTAX when it is needed", () => {
+    const text = block({ data: ["1 1 2 3"], extra: ["##DELTAX=abc"] });
+    const e = thrown(() => readJcamp(text));
+    expect(e.message).toContain("Invalid number in header");
+  });
+
+  it("parses a long header value with trailing text quickly", () => {
+    const text = block({ data: ["1 1 2"], firstX: `1.5 ${"x ".repeat(100_000)}`, lastX: 5 });
+    const started = performance.now();
+    readJcamp(text);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
