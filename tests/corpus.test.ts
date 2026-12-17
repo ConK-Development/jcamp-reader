@@ -60,6 +60,10 @@ describe.skipIf(!dir)("corpus (JCAMP_CORPUS_DIR)", () => {
         return; // jcampconverter cannot read it: nothing to compare
       }
       if (theirs.length === 0) return;
+      // jcampconverter turns NMR x in Hz into ppm (using the observe frequency and vendor offsets); we return the
+      // file's own units, so for those files only y is compared.
+      const text = bytes.toString("latin1");
+      const compareX = !(/##\.OBSERVE\s*FREQUENCY=/i.test(text) && /##XUNITS=\s*HZ/i.test(text));
 
       expect(ours).toHaveLength(theirs.length);
       ours.forEach((o, k) => {
@@ -69,7 +73,7 @@ describe.skipIf(!dir)("corpus (JCAMP_CORPUS_DIR)", () => {
           if (!close(o.y[i]!, t.y[i]!) && !(Number.isNaN(o.y[i]) && Number.isNaN(t.y[i]))) {
             throw new Error(`block ${k} y[${i}]: ${o.y[i]} vs ${t.y[i]}`);
           }
-          if (!close(o.x[i]!, t.x[i]!)) {
+          if (compareX && !close(o.x[i]!, t.x[i]!)) {
             throw new Error(`block ${k} x[${i}]: ${o.x[i]} vs ${t.x[i]}`);
           }
         }
