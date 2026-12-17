@@ -918,9 +918,37 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
     ).toBe("BAD_DATA");
   });
 
-  it("still allows trailing unit text", () => {
-    for (const ok of ["4000 cm-1", "1.0 (cm-1)", "2 %", "3 /cm", "4 -ish", "5 $$ note"]) {
+  it("still allows trailing text that is not a number", () => {
+    const oks = [
+      "4000 cm-1",
+      "1.0 (cm-1)",
+      "2 %",
+      "3 /cm",
+      "4 -ish",
+      "5 $$ note",
+      "4000.0 1/CM",
+      "1.5 \u00b5m",
+      "25 \u00b0C",
+      "1.0 \u00c5",
+      "1.0 [cm-1]",
+      "1.0 'x'",
+      "1.0 ;",
+      "1.0 _x",
+      "1.0 +/- 0.1",
+      "1.0 1/CM and 2",
+    ];
+    for (const ok of oks) {
       expect(readJcamp(block({ data: ["1 1 2"], firstX: ok, lastX: 9 }))).toHaveLength(1);
+    }
+    const x = readJcamp(block({ data: ["1 1 2"], firstX: "4000.0 1/CM", lastX: 4001 }))[0]!.x;
+    expect(Array.from(x)).toEqual([4000, 4001]);
+  });
+
+  it("throws when the next token is a complete number", () => {
+    for (const bad of ["1 024.5", "1 000", "1.0 -2", "1.0 +3", "1.0 .5", "1 1e3", "1 2,5"]) {
+      expect(thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: bad, lastX: 9 }))).code).toBe(
+        "BAD_DATA",
+      );
     }
   });
 });
