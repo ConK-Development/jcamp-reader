@@ -1,7 +1,7 @@
 # jcamp-reader: plan
 
 Owner approved 2026-12-17: our own JCAMP-DX reader as a public MIT repo in ConK-Development, installed by apps
-from a git tag (`github:ConK-Development/jcamp-reader#v1.0.0`), CI on GitHub-hosted runners (never the org's
+from a git tag (`github:ConK-Development/jcamp-reader#v1.1.0`), CI on GitHub-hosted runners (never the org's
 self-hosted runners: public repo). First consumer: ConK-Development/drug-checking-app
 (`src/lib/scan-files/spectrum.ts`, which today uses jcampconverter 10.0.2).
 
@@ -111,5 +111,5 @@ owner OK, merge, tag v1.0.0.
 
 ## Then: drug-checking-app switch (its own branch and plan file)
 
-`"jcamp-reader": "github:ConK-Development/jcamp-reader#v1.0.0"`; spectrum.ts uses `readJcamp`; jcampconverter
+`"jcamp-reader": "github:ConK-Development/jcamp-reader#v1.1.0"`; spectrum.ts uses `readJcamp`; jcampconverter
 removed; CLAUDE.md Tools and docs updated; all existing scan-file tests and e2e pass unchanged.

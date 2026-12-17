@@ -1,7 +1,7 @@
 # jcamp-reader
 
 Small, dependency-free JCAMP-DX reader (XYDATA and XYPOINTS spectra) for browsers and Node. MIT, public repo in
-ConK-Development. Apps install it from a git tag, for example `github:ConK-Development/jcamp-reader#v1.0.0`.
+ConK-Development. Apps install it from a git tag, for example `github:ConK-Development/jcamp-reader#v1.1.0`.
 It exists because jcampconverter 11+ is CC-BY-NC-SA-4.0 (non-commercial). The full plan and behaviour rules are in
 `docs/plan.md`.
 

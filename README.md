@@ -81,7 +81,9 @@ try {
   real units, so XFACTOR is not applied to them. Without FIRSTX/LASTX the line abscissae times XFACTOR are used; with
   only one abscissa and several points, `##DELTAX=` gives the step, otherwise (or if DELTAX is 0 or not finite) it is
   a `BAD_DATA` error. If `##NPOINTS` is present and the decoded point count of the table differs, that is a
-  `BAD_DATA` error (this catches decimal-comma data lines and dropped lines).
+  `BAD_DATA` error. Each table is checked against the `##NPOINTS` that precedes it (it is not applied to later tables
+  or to PEAK TABLE and NTUPLES sections). A decimal-comma data line is caught this way only when `##NPOINTS` is
+  present.
 - y is the decoded value times YFACTOR (default 1).
 - `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR.
 - `##PEAK TABLE` data is skipped (no block). NTUPLES tables are not read in 1.x: a file that holds its spectrum only
@@ -90,7 +92,9 @@ try {
   unusable value is a `BAD_DATA` error only when that header is needed; an unusable DELTAX or NPOINTS that is not
   needed is ignored.
 - A block without `##END=` (a truncated file) is a `BAD_DATA` error, except that a single outermost block with a data
-  table whose decoded count equals its `##NPOINTS` is accepted as complete.
+  table whose decoded count equals its `##NPOINTS` is accepted as complete, provided the text ends with a line break
+  or another record follows the table (otherwise the last data line may be cut). A header number whose first token is
+  followed by another number (`1 024.5`) is a `BAD_DATA` error when needed.
 - Labels may be indented. A `##=` comment record is ignored (inside a data table it does not end the table; elsewhere
   its continuation lines are dropped). `##END NTUPLES=` closes an NTUPLES section, not the block.
 - Records after the outermost `##END=` are ignored; a new `##TITLE=` starts another block. A data table there without
@@ -128,7 +132,10 @@ Install from a git tag (`dist/` is committed). Release tags (`v*`) are protected
 deleted. For a dependency that cannot change under you, pin the tag's commit instead of the tag name:
 
 ```sh
+# by tag
 npm install github:ConK-Development/jcamp-reader#v1.1.0
+# pinned to the tag's commit
+npm install github:ConK-Development/jcamp-reader#<commit sha>
 ```
 
 ## Licence
