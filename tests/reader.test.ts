@@ -28,8 +28,15 @@ describe("compression forms alone", () => {
     expect(ys(["1 100-5+7"])).toEqual([100, -5, 7]);
   });
 
-  it("reads exponent numbers as one value", () => {
-    expect(ys(["1 1.2E-3 4E+2 -2.5e-1 1.5E3"])).toEqual([1.2e-3, 400, -0.25, 1500]);
+  it("reads signed exponent numbers as one value", () => {
+    expect(ys(["1 1.2E-3 4E+2 -2.5e-1 7.5e+1"])).toEqual([1.2e-3, 400, -0.25, 75]);
+  });
+
+  it("treats an unsigned E/e after a number as SQZ, not an exponent", () => {
+    // "1.5E3" is 1.5 then SQZ E3 (53); an abscissa glued to SQZ stays an X.
+    expect(ys(["1 1.5E3"])).toEqual([1.5, 53]);
+    // The abscissa stays an X (not 1728.859e602); E602 is a Y value.
+    expect(ys(["1728.859E602 5", "1730.1e3 6"])).toEqual([5602, 5, -53, 6]);
   });
 
   it("reads PAC", () => {

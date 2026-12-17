@@ -72,11 +72,11 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
         if (digits === 0) throw bad(`Invalid number on line ${li + 1}.`);
         const e = text.charCodeAt(i);
         if (e === 69 || e === 101) {
-          // Exponent, not SQZ: needs a dot before it, or an explicit sign.
+          // An exponent needs an explicit sign. Otherwise E/e is an SQZ
+          // digit, as in an abscissa glued to a Y value ("1728.859E602").
           const s = text.charCodeAt(i + 1);
-          const signed = (s === 43 || s === 45) && isDigit(text.charCodeAt(i + 2));
-          if (signed || (dot && isDigit(s))) {
-            i += signed ? 2 : 1;
+          if ((s === 43 || s === 45) && isDigit(text.charCodeAt(i + 2))) {
+            i += 2;
             while (i < n && isDigit(text.charCodeAt(i))) i++;
           }
         }
