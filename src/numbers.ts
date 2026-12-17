@@ -34,10 +34,12 @@ export class PointBudget {
   }
 }
 
-// A number at the start of a token, not followed by a digit or `/` (so `1/CM`
-// is a unit). The lookahead capture makes the number match atomic, so `1.5/x`
-// cannot backtrack to `1` and slip past the check.
-const NUMERIC_PREFIX = /^(?=([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?))\1(?![\d/])/;
+// A number at the start of a token. The lookahead capture makes the number
+// match atomic, so `1.5/x` cannot backtrack to `1` and slip past the check.
+const NUMERIC_PREFIX = /^(?=([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?))\1(?!\d)/;
+
+// The only next token allowed to start with a number: a reciprocal unit.
+const RECIPROCAL_UNIT = /^\+?1\//;
 
 const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -52,12 +54,14 @@ export function parseHeaderNumber(raw: string): number {
   while (end < text.length && !/\s/.test(text[end] as string)) end++;
   let s = text.slice(0, end);
   // A next token that begins with a number (`1 024.5`, `1 000cm`) is a grouped
-  // or misread value; other text (units, symbols, `1/CM`, comments) may follow.
+  // or misread value; other text (units, symbols, a reciprocal unit `1/CM`,
+  // comments) may follow.
   let next = end;
   while (next < text.length && /\s/.test(text[next] as string)) next++;
   let nextEnd = next;
   while (nextEnd < text.length && !/\s/.test(text[nextEnd] as string)) nextEnd++;
-  if (nextEnd > next && NUMERIC_PREFIX.test(text.slice(next, nextEnd))) {
+  const nextToken = text.slice(next, nextEnd);
+  if (nextEnd > next && !RECIPROCAL_UNIT.test(nextToken) && NUMERIC_PREFIX.test(nextToken)) {
     throw new JcampError("BAD_DATA", "Invalid number in header.");
   }
   if (!s.includes(".") && s.includes(",")) s = s.replace(",", ".");

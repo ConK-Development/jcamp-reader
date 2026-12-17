@@ -78,7 +78,7 @@ on input it cannot make sense of. Never puts file contents in an error message.
    NPOINTS before each XY table must equal that table's decoded count, else `BAD_DATA` (1.1.0; fail closed); PEAK TABLE
    consumes the NPOINTS before it and NTUPLES labels are ignored.
    Header numbers read the first token (`4000.0 cm-1` is 4000); if the next token begins with a number
-   (`1 024.5`, `1 000cm`) it throws, other trailing text (a reciprocal unit such as `1/CM`, `µm`, `+/- 0.1`) is ignored; an unusable header
+   (`1 024.5`, `1 000cm`) it throws, except a reciprocal unit beginning `1/` (such as `1/CM`, or `+1/CM`); other non-numeric trailing text (`µm`, `+/- 0.1`) is ignored; an unusable header
    throws only when needed. If a table has only one line abscissa and several
    points, use `##DELTAX=` (real units) as the step; without it, or with a zero or non-finite DELTAX, throw
    `BAD_DATA`.

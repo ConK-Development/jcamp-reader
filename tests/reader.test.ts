@@ -936,6 +936,7 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
       "1.0 _x",
       "1.0 +/- 0.1",
       "1.0 1/CM and 2",
+      "1 +1/CM",
     ];
     for (const ok of oks) {
       expect(readJcamp(block({ data: ["1 1 2"], firstX: ok, lastX: 9 }))).toHaveLength(1);
@@ -960,11 +961,30 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
       "1 024.5;",
       "1 1,000.5",
       "1 2,5,6",
+      "1 000/CM",
+      "1 024.5/CM",
+      "1 2/3",
+      "1 1E3/CM",
+      "1 1.5/CM",
+      "1 11/CM",
     ];
     for (const bad of bads) {
       expect(thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: bad, lastX: 9 }))).code).toBe(
         "BAD_DATA",
       );
+    }
+  });
+
+  it("stays linear on a very long second numeric token", () => {
+    for (const tail of ["/", "/CM", "x"]) {
+      const text = block({
+        data: ["1 1 2"],
+        firstX: `1 ${"1".repeat(1_000_000)}${tail}`,
+        lastX: 5,
+      });
+      const started = performance.now();
+      expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+      expect(performance.now() - started).toBeLessThan(1000);
     }
   });
 });
