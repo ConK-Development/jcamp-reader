@@ -17,6 +17,14 @@ const bad = (message: string): JcampError => new JcampError("BAD_DATA", message)
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isSeparator = (c: number): boolean => c === 32 || c === 9 || c === 44 || c === 59;
 
+/** Exact for integers, otherwise within 1e-9 relative; NaN matches NaN. */
+function sameValue(a: number, b: number): boolean {
+  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) && Number.isNaN(b);
+  if (a === b) return true;
+  if (Number.isInteger(a) && Number.isInteger(b)) return false;
+  return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+}
+
 /**
  * Decode `##XYDATA=(X++(Y..Y))` lines: AFFN, PAC, SQZ, DIF and DUP mixed
  * freely. Points are counted against the budget while decoding.
@@ -159,6 +167,17 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
         continue;
       }
 
+      if (dropNext) {
+        // DIF Y-check: repeats the previous line's last Y. It must agree with
+        // the running value; a DIF-form token is not applied to it.
+        dropNext = false;
+        if (kind === "abs") {
+          if (!sameValue(value, prevValue)) throw bad(`Y-check mismatch on line ${li + 1}.`);
+          lastTok = "abs";
+        }
+        continue;
+      }
+
       if (kind === "dif") {
         if (lastTok === null) throw bad(`Difference without a value on line ${li + 1}.`);
         lastDiff = value;
@@ -169,11 +188,6 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
         lastTok = "abs";
       }
 
-      if (dropNext) {
-        // DIF Y-check: repeats the previous line's last value.
-        dropNext = false;
-        continue;
-      }
       budget.claim(1);
       y.push(prevValue);
     }

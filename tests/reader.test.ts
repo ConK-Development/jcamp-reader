@@ -264,6 +264,22 @@ describe("DIF Y-check", () => {
     expect(ys(data)).toEqual([100, 105, 102]);
   });
 
+  it("throws BAD_DATA when the check value differs from the previous last Y", () => {
+    const e = thrown(() =>
+      readJcamp(block({ data: ["0 " + sqz(100) + dif(5), "1 " + sqz(999) + dif(2)] })),
+    );
+    expect(e.code).toBe("BAD_DATA");
+    expect(e.message).not.toMatch(/999/);
+  });
+
+  it("accepts a matching check value", () => {
+    expect(ys(["0 " + sqz(100) + dif(5), "1 " + sqz(105) + dif(2)])).toEqual([100, 105, 107]);
+  });
+
+  it("does not apply a DIF-form check token to the running value", () => {
+    expect(ys(["0 " + sqz(100) + dif(5), "1 " + dif(2) + dif(4)])).toEqual([100, 105, 109]);
+  });
+
   it("keeps DUP helper output consistent", () => {
     expect(dup(10)).toBe("S0");
     expect(dup(9)).toBe("s");
