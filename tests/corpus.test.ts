@@ -67,6 +67,7 @@ describe.skipIf(!dir)("corpus (JCAMP_CORPUS_DIR)", () => {
           if (readable.length > 0) {
             throw new Error(
               `we reject a file jcampconverter reads (${readable.length} spectra): ${(e as Error).message}`,
+              { cause: e },
             );
           }
         }
