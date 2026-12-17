@@ -2,8 +2,6 @@
 
 Small, dependency-free JCAMP-DX reader for spectra, for browsers and Node 22 or later. MIT licensed.
 
-Status: scaffold. The reader is not implemented yet.
-
 ## What it reads
 
 - `##XYDATA=(X++(Y..Y))` with AFFN, PAC, SQZ, DIF and DUP forms, mixed freely
@@ -35,9 +33,81 @@ export function readJcamp(
 ): JcampBlock[];
 ```
 
+## Usage
+
+```ts
+import { readJcamp, JcampError } from "jcamp-reader";
+
+try {
+  const blocks = readJcamp(bytesOrText); // ArrayBuffer | Uint8Array | string
+  for (const { title, xUnits, yUnits, x, y } of blocks) {
+    // x and y are Float64Array of equal length
+  }
+} catch (e) {
+  if (e instanceof JcampError)
+    console.warn(e.code); // TOO_LARGE | NO_DATA | BAD_DATA
+  else throw e;
+}
+```
+
+`readJcamp` returns every data block in document order: one for a plain file, the children of a LINK file. It throws
+`JcampError` on input it cannot make sense of; error messages never contain file content.
+
+## Behaviour
+
+- Input is decoded as UTF-8 (invalid bytes do not throw). Lines end with CRLF, LF or CR. A leading BOM is ignored.
+- Labels are `##LABEL=value`, normalised to upper case without spaces, dashes, slashes or underscores
+  (`##DATA TYPE`, `##DATATYPE` and `##X_UNITS` all match). Values may continue on following lines. `$$` starts a
+  comment to the end of the line.
+- Header numbers accept a decimal comma when there is no dot (`##FIRSTX=4000,5`). A header number that is not a
+  number is a `BAD_DATA` error.
+- A LINK file (`##DATA TYPE=LINK`) yields one block per child (`##TITLE=` ... `##END=`). Children do not inherit
+  the LINK header's values. Nesting deeper than a LINK with child blocks is a `BAD_DATA` error.
+- `##XYDATA=(X++(Y..Y))`: AFFN, PAC, SQZ, DIF and DUP, mixed freely on any line.
+  - AFFN numbers are separated by spaces or commas, or by a sign (`100-5` is 100 then -5). A signed exponent
+    (`1.2E-3`) is one number. An unsigned `E` or `e` after a number is the SQZ digit, so an abscissa can be glued to
+    a Y value (`1728.859E602`).
+  - SQZ: `@`=0, `A`-`I`=1..9, `a`-`i`=-1..-9 as the leading digit and sign.
+  - DIF: `%`=0, `J`-`R`=1..9, `j`-`r`=-1..-9: previous value plus the difference.
+  - DUP: `S`-`Z`=1..8 and `s`=9 start a count (more digits may follow, so `S0` is 10): the previous token, value or
+    difference, is repeated until the count is reached.
+  - `?` is a missing value and reads as `NaN`.
+  - The first number on each line is its X (abscissa check), not a Y value.
+  - When the previous line ended with a DIF value (including DIF then DUP), the first Y of the next line repeats it
+    and is dropped.
+- x for `(X++(Y..Y))` is evenly spaced from FIRSTX to LASTX over the decoded point count. FIRSTX and LASTX are in
+  real units, so XFACTOR is not applied to them. Without FIRSTX/LASTX the line abscissae times XFACTOR are used. If
+  NPOINTS disagrees with the decoded count, the decoded count wins.
+- y is the decoded value times YFACTOR (default 1).
+- `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR.
+- `##PEAK TABLE` and NTUPLES data are skipped (no block). A file with no spectrum at all is a `NO_DATA` error.
+- A block without `##END=` (a truncated file) is a `BAD_DATA` error.
+
 ## Limits
 
-Defaults: 16 MiB input, 2,000,000 points per file. Errors never contain file contents.
+| Option      | Default   | Meaning                                                                         |
+| ----------- | --------- | ------------------------------------------------------------------------------- |
+| `maxBytes`  | 16 MiB    | Input size. For string input it counts characters. Over the limit: `TOO_LARGE`. |
+| `maxPoints` | 2,000,000 | Decoded points per file, counted while decoding. Over the limit: `TOO_LARGE`.   |
+
+A huge DUP count (for example `S999999999999`) throws `TOO_LARGE` before any memory is allocated for it. Labels are
+kept in a `Map`, so label names such as `__proto__` cannot pollute prototypes. There are no runtime dependencies and
+no browser- or Node-only APIs besides `TextDecoder`.
+
+## Tests
+
+`npm test` runs the unit tests, a differential test against jcampconverter 10.0.2 (MIT, a dev dependency only,
+never shipped) over generated spectra, and a check that the committed `dist/` matches a fresh `npm run build`.
+Run `npm run build` and commit `dist/` after changing `src/`.
+
+An optional corpus test reads every `.jdx`, `.dx`, `.jcm`, `.jcamp` or `.jdf` file under a directory:
+
+```sh
+JCAMP_CORPUS_DIR=/path/to/files npm test
+```
+
+It is skipped when the variable is unset. All committed test data is invented and built inside the tests; third-party
+test files (such as the IUPAC set, which carries no licence) are never committed.
 
 ## Install
 
@@ -49,4 +119,6 @@ npm install github:ConK-Development/jcamp-reader#v1.0.0
 
 ## Licence
 
-MIT. See LICENSE and NOTICE.md for provenance and the test-data policy.
+MIT. The reader is written from the JCAMP-DX behaviour described above; no code is taken from
+jcampconverter 11 or later (CC-BY-NC-SA-4.0) or from any GPL, LGPL, AGPL or CeCILL source. See LICENSE and NOTICE.md
+for provenance and the test-data policy.
