@@ -1,6 +1,6 @@
 {
   "name": "jcamp-reader",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Small, dependency-free JCAMP-DX reader for spectra (XYDATA and XYPOINTS) in browsers and Node.",
   "type": "module",
   "license": "MIT",
