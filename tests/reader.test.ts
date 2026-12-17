@@ -287,6 +287,18 @@ describe("DIF Y-check", () => {
     expect(thrown(() => readJcamp(block({ data }))).code).toBe("BAD_DATA");
   });
 
+  it("accepts a decimal DIF running value near zero against a check of 0", () => {
+    // -0.3 + 0.1 + 0.1 + 0.1 is about 2.7e-17 in floating point, not exactly 0.
+    const got = ys(["1 -0.3 %.1 %.1 %.1", "5 0 A"]);
+    [-0.3, -0.2, -0.1, 0, 1].forEach((v, i) => expect(got[i]).toBeCloseTo(v, 12));
+    expect(got).toHaveLength(5);
+  });
+
+  it("still throws on a genuine mismatch near zero", () => {
+    const e = thrown(() => ys(["1 -0.3 %.1 %.1 %.1", "5 0.001 A"]));
+    expect(e.code).toBe("BAD_DATA");
+  });
+
   it("accepts a matching check value", () => {
     expect(ys(["0 " + sqz(100) + dif(5), "1 " + sqz(105) + dif(2)])).toEqual([100, 105, 107]);
   });

@@ -17,12 +17,17 @@ const bad = (message: string): JcampError => new JcampError("BAD_DATA", message)
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isSeparator = (c: number): boolean => c === 32 || c === 9 || c === 44 || c === 59;
 
-/** Exact for integers, otherwise within 1e-9 relative; NaN matches NaN. */
-function sameValue(a: number, b: number): boolean {
+/**
+ * Exact for integers, otherwise within a tolerance of the largest of: 1e-9 of
+ * the two values, 1e-9 of the largest |Y| seen so far, and an absolute 1e-12
+ * (a decimal DIF sum that should be 0 ends near 1e-16). NaN matches NaN.
+ */
+function sameValue(a: number, b: number, maxAbs: number): boolean {
   if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) && Number.isNaN(b);
   if (a === b) return true;
   if (Number.isInteger(a) && Number.isInteger(b)) return false;
-  return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+  const tol = Math.max(1e-9 * Math.max(Math.abs(a), Math.abs(b)), 1e-9 * maxAbs, 1e-12);
+  return Math.abs(a - b) <= tol;
 }
 
 /**
@@ -37,6 +42,11 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
   let prevValue = 0;
   let lastDiff = 0;
   let lastTok: "abs" | "dif" | null = null;
+  let maxAbs = 0;
+  const push = (v: number): void => {
+    y.push(v);
+    if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+  };
 
   let lastContent = -1;
   for (let li = lines.length - 1; li >= 0; li--) {
@@ -169,10 +179,10 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
         if (lastTok === "dif") {
           for (let k = 0; k < extra; k++) {
             prevValue += lastDiff;
-            y.push(prevValue);
+            push(prevValue);
           }
         } else {
-          for (let k = 0; k < extra; k++) y.push(prevValue);
+          for (let k = 0; k < extra; k++) push(prevValue);
         }
         continue;
       }
@@ -185,7 +195,7 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
           // A lone check on the last data line cannot be verified against
           // later data, and real writers get it wrong: drop it unchecked.
           const lone = li === lastContent && text.slice(i).trim() === "";
-          if (!lone && !sameValue(value, prevValue)) {
+          if (!lone && !sameValue(value, prevValue, maxAbs)) {
             throw bad(`Y-check mismatch on line ${li + 1}.`);
           }
           lastTok = "abs";
@@ -204,7 +214,7 @@ export function decodeXyData(lines: readonly string[], budget: PointBudget): XyT
       }
 
       budget.claim(1);
-      y.push(prevValue);
+      push(prevValue);
     }
   }
   return { y: y.toArray(), lineX, lineIndex };
