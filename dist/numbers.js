@@ -30,7 +30,7 @@ export class PointBudget {
         this.used += count;
     }
 }
-const HEADER_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** Parse a header number; a decimal comma is accepted when there is no dot. */
 export function parseHeaderNumber(raw) {
     let s = raw.trim();

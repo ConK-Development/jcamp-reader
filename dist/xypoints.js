@@ -1,6 +1,6 @@
 import { JcampError } from "./errors.js";
 import { NumberBuffer, PointBudget } from "./numbers.js";
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** Decode `##XYPOINTS=(XY..XY)`: pairs separated by spaces, commas or semicolons. */
 export function decodeXyPoints(lines, budget) {
     const x = new NumberBuffer();

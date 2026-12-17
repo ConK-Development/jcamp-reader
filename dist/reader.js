@@ -30,24 +30,32 @@ function toText(input, maxBytes) {
         throw new JcampError("TOO_LARGE", "Input is too large.");
     return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
+/**
+ * Find the LDRs. A comment LDR (`##=`) is blanked out, so it never ends the
+ * record before it (a data table continues after it). Leading whitespace
+ * before `##` is allowed.
+ */
 function scanRecords(lines) {
     const records = [];
     let current;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (line.startsWith("##")) {
+        const trimmed = line.trimStart();
+        if (trimmed.startsWith("##")) {
+            const eq = trimmed.indexOf("=");
+            const label = normalise(trimmed.slice(2, eq < 0 ? undefined : eq));
+            if (label === "" && eq >= 0) {
+                lines[i] = "";
+                continue;
+            }
             if (current)
                 current.end = i;
-            const eq = line.indexOf("=");
-            current =
-                eq < 0
-                    ? { label: normalise(line.slice(2)), value: "", start: i + 1, end: lines.length }
-                    : {
-                        label: normalise(line.slice(2, eq)),
-                        value: line.slice(eq + 1),
-                        start: i + 1,
-                        end: lines.length,
-                    };
+            current = {
+                label,
+                value: eq < 0 ? "" : trimmed.slice(eq + 1),
+                start: i + 1,
+                end: lines.length,
+            };
             records.push(current);
         }
     }
@@ -67,7 +75,7 @@ function header(block, name) {
         return undefined;
     return parseHeaderNumber(v);
 }
-function buildX(n, firstX, lastX, xFactor, lineX, lineIndex) {
+function buildX(n, firstX, lastX, xFactor, deltaX, lineX, lineIndex) {
     const x = new Float64Array(n);
     if (firstX !== undefined && lastX !== undefined) {
         if (n === 1)
@@ -93,7 +101,11 @@ function buildX(n, firstX, lastX, xFactor, lineX, lineIndex) {
     }
     if (idx.length === 0)
         throw new JcampError("BAD_DATA", "No abscissa values.");
-    let step = xFactor;
+    // One anchor cannot give a step: DELTAX (real units) or nothing.
+    if (idx.length === 1 && n > 1 && deltaX === undefined) {
+        throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+    }
+    let step = deltaX ?? xFactor;
     let seg = 0;
     for (let i = 0; i < n; i++) {
         while (seg + 1 < idx.length && i >= idx[seg + 1])
@@ -123,7 +135,7 @@ function finishBlock(block, lines, budget, out) {
             const y = decoded.y;
             for (let i = 0; i < n; i++)
                 y[i] = y[i] * yFactor;
-            const x = buildX(n, header(block, "FIRSTX"), header(block, "LASTX"), xFactor, decoded.lineX, decoded.lineIndex);
+            const x = buildX(n, header(block, "FIRSTX"), header(block, "LASTX"), xFactor, header(block, "DELTAX"), decoded.lineX, decoded.lineIndex);
             out.push({ title, xUnits, yUnits, x, y });
         }
         else {
@@ -163,8 +175,13 @@ export function readJcamp(input, options = {}) {
     const budget = new PointBudget(maxPoints);
     const out = [];
     const stack = [];
+    let ended = false;
     for (const rec of records) {
         let top = stack[stack.length - 1];
+        // After the outermost block ended only a new ##TITLE starts something;
+        // any other stray record (or a repeated ##END) is ignored.
+        if (!top && ended && rec.label !== "TITLE")
+            continue;
         if (rec.label === "END") {
             if (top?.inNtuples && normalise(stripComment(rec.value)) === "NTUPLES") {
                 top.inNtuples = false;
@@ -174,6 +191,8 @@ export function readJcamp(input, options = {}) {
                 throw new JcampError("BAD_DATA", "Unexpected block end.");
             stack.pop();
             finishBlock(top, lines, budget, out);
+            if (stack.length === 0)
+                ended = true;
             continue;
         }
         if (rec.label === "TITLE" && (!top || top.isLink)) {
@@ -189,6 +208,10 @@ export function readJcamp(input, options = {}) {
         }
         if (rec.label === "NTUPLES") {
             top.inNtuples = true;
+        }
+        else if (rec.label === "ENDNTUPLES") {
+            top.inNtuples = false;
+            continue;
         }
         if (TABLE_LABELS.has(rec.label)) {
             if (top.inNtuples)
