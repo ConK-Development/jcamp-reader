@@ -20,12 +20,16 @@ interface Ldr {
 interface Table {
   kind: "xydata" | "xypoints";
   rec: Ldr;
+  /** The usable ##NPOINTS that preceded this table, if any. */
+  npoints: number | undefined;
 }
 
 interface Block {
   labels: Map<string, string>;
   isLink: boolean;
   inNtuples: boolean;
+  /** ##NPOINTS seen since the last table; it belongs to the next XY table. */
+  pendingNpoints: number | undefined;
   tables: Table[];
 }
 
@@ -94,10 +98,26 @@ function textValue(rec: Ldr, lines: readonly string[]): string {
 
 const TABLE_LABELS = new Set(["XYDATA", "XYPOINTS", "PEAKTABLE", "PEAKASSIGNMENTS", "DATATABLE"]);
 
+/** A needed header: undefined when absent or empty, throws when unusable. */
 function header(block: Block, name: string): number | undefined {
   const v = block.labels.get(name);
   if (v === undefined || v.trim() === "") return undefined;
   return parseHeaderNumber(v);
+}
+
+/** An optional header that may be ignored: undefined when absent or unusable. */
+function optionalHeader(block: Block, name: string): number | undefined {
+  try {
+    return header(block, name);
+  } catch {
+    return undefined;
+  }
+}
+
+function checkCount(expected: number | undefined, count: number): void {
+  if (expected !== undefined && expected !== count) {
+    throw new JcampError("BAD_DATA", `NPOINTS is ${expected} but the table holds ${count} points.`);
+  }
 }
 
 function buildX(
@@ -105,7 +125,7 @@ function buildX(
   firstX: number | undefined,
   lastX: number | undefined,
   xFactor: number,
-  deltaX: number | undefined,
+  deltaX: () => number | undefined,
   lineX: readonly number[],
   lineIndex: readonly number[],
 ): Float64Array {
@@ -130,13 +150,15 @@ function buildX(
   }
   if (idx.length === 0) throw new JcampError("BAD_DATA", "No abscissa values.");
   // One anchor cannot give a step: DELTAX (real units) or nothing.
-  if (idx.length === 1 && n > 1 && deltaX === undefined) {
-    throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+  let step = xFactor;
+  if (idx.length === 1 && n > 1) {
+    const dx = deltaX();
+    if (dx === undefined) {
+      throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+    }
+    if (!Number.isFinite(dx) || dx === 0) throw new JcampError("BAD_DATA", "Invalid DELTAX.");
+    step = dx;
   }
-  if (idx.length === 1 && n > 1 && (!Number.isFinite(deltaX) || deltaX === 0)) {
-    throw new JcampError("BAD_DATA", "Invalid DELTAX.");
-  }
-  let step = deltaX ?? xFactor;
   let seg = 0;
   for (let i = 0; i < n; i++) {
     while (seg + 1 < idx.length && i >= (idx[seg + 1] as number)) seg++;
@@ -161,12 +183,13 @@ function finishBlock(
   const yUnits = block.labels.get("YUNITS") ?? "";
   for (const table of block.tables) {
     const dataLines = lines.slice(table.rec.start, table.rec.end);
-    const xFactor = header(block, "XFACTOR") ?? 1;
     const yFactor = header(block, "YFACTOR") ?? 1;
     if (table.kind === "xydata") {
       const decoded = decodeXyData(dataLines, budget);
       const n = decoded.y.length;
       if (n === 0) continue;
+      checkCount(table.npoints, n);
+      const xFactor = header(block, "XFACTOR") ?? 1;
       const y = decoded.y;
       for (let i = 0; i < n; i++) y[i] = (y[i] as number) * yFactor;
       const x = buildX(
@@ -174,7 +197,7 @@ function finishBlock(
         header(block, "FIRSTX"),
         header(block, "LASTX"),
         xFactor,
-        header(block, "DELTAX"),
+        () => header(block, "DELTAX"),
         decoded.lineX,
         decoded.lineIndex,
       );
@@ -182,6 +205,8 @@ function finishBlock(
     } else {
       const { x, y } = decodeXyPoints(dataLines, budget);
       if (x.length === 0) continue;
+      checkCount(table.npoints, x.length);
+      const xFactor = header(block, "XFACTOR") ?? 1;
       for (let i = 0; i < x.length; i++) {
         x[i] = (x[i] as number) * xFactor;
         y[i] = (y[i] as number) * yFactor;
@@ -195,6 +220,7 @@ const newBlock = (): Block => ({
   labels: new Map(),
   isLink: false,
   inNtuples: false,
+  pendingNpoints: undefined,
   tables: [],
 });
 
@@ -263,29 +289,57 @@ export function readJcamp(
     }
     if (TABLE_LABELS.has(rec.label)) {
       if (top.inNtuples) continue;
+      // An NPOINTS before a table belongs to that table (a PEAK TABLE's is not checked).
+      const npoints = top.pendingNpoints;
+      top.pendingNpoints = undefined;
       const spec = stripComment(rec.value).replace(/\s+/g, "").toUpperCase();
       if (rec.label === "XYDATA") {
         if (!/^\(X\+\+\([A-Z]\.\.[A-Z]\)\)$/.test(spec)) {
           throw new JcampError("BAD_DATA", "Unsupported XYDATA layout.");
         }
-        top.tables.push({ kind: "xydata", rec });
+        top.tables.push({ kind: "xydata", rec, npoints });
       } else if (rec.label === "XYPOINTS") {
         if (spec !== "(XY..XY)") {
           throw new JcampError("BAD_DATA", "Unsupported XYPOINTS layout.");
         }
-        top.tables.push({ kind: "xypoints", rec });
+        top.tables.push({ kind: "xypoints", rec, npoints });
       }
       continue;
     }
+    // Labels inside an NTUPLES section describe its pages, not the block.
+    if (top.inNtuples) continue;
     const value = textValue(rec, lines);
     top.labels.set(rec.label, value);
+    if (rec.label === "NPOINTS") top.pendingNpoints = optionalHeader(top, "NPOINTS");
     if (rec.label === "DATATYPE" && value.toUpperCase().includes("LINK")) {
       top.isLink = true;
     }
   }
 
   if (stack.length > 0) {
-    throw new JcampError("BAD_DATA", "Input ends before the block end (truncated).");
+    const open = stack[0] as Block;
+    const truncated = new JcampError("BAD_DATA", "Input ends before the block end (truncated).");
+    // A missing final ##END= is accepted only for a single block whose data is
+    // complete: every table has a usable ##NPOINTS that its decoded count
+    // equals (checked in finishBlock), and the last data line is known to be
+    // whole: the text ends with a line break or another record follows it.
+    const last = open.tables[open.tables.length - 1];
+    const lineComplete =
+      last !== undefined && (/[\r\n]$/.test(text) || last.rec !== records[records.length - 1]);
+    if (
+      stack.length !== 1 ||
+      !last ||
+      !lineComplete ||
+      open.tables.some((t) => t.npoints === undefined)
+    ) {
+      throw truncated;
+    }
+    try {
+      finishBlock(open, lines, budget, out);
+    } catch (e) {
+      if (e instanceof JcampError && e.code === "BAD_DATA") throw truncated;
+      throw e;
+    }
   }
   if (out.length === 0) throw new JcampError("NO_DATA", "No spectrum data found.");
   return out;

@@ -1,7 +1,7 @@
 # jcamp-reader: plan
 
 Owner approved 2026-12-17: our own JCAMP-DX reader as a public MIT repo in ConK-Development, installed by apps
-from a git tag (`github:ConK-Development/jcamp-reader#v1.0.0`), CI on GitHub-hosted runners (never the org's
+from a git tag (`github:ConK-Development/jcamp-reader#v1.1.0`), CI on GitHub-hosted runners (never the org's
 self-hosted runners: public repo). First consumer: ConK-Development/drug-checking-app
 (`src/lib/scan-files/spectrum.ts`, which today uses jcampconverter 10.0.2).
 
@@ -74,12 +74,18 @@ on input it cannot make sense of. Never puts file contents in an error message.
      largest |Y| so far in the table, and an absolute 1e-12. A lone wrong check on the final data line cannot be
      verified, so it is dropped without a check.
 6. X for `(X++(Y..Y))`: evenly spaced from FIRSTX to LASTX over the decoded Y count (FIRSTX/LASTX are already in
-   real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. NPOINTS that
-   disagrees with the decoded count: trust the decoded count. If a table has only one line abscissa and several
+   real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. NPOINTS is per table: the
+   NPOINTS before each XY table must equal that table's decoded count, else `BAD_DATA` (1.1.0; fail closed); PEAK TABLE
+   consumes the NPOINTS before it and NTUPLES labels are ignored.
+   Header numbers read the first token (`4000.0 cm-1` is 4000); if the next token begins with a number
+   (`1 024.5`, `1 000cm`) it throws, except a reciprocal unit, `1/` followed by a letter (such as `1/CM`, or `+1/CM`); other non-numeric trailing text (`µm`, `+/- 0.1`) is ignored; an unusable header
+   throws only when needed. If a table has only one line abscissa and several
    points, use `##DELTAX=` (real units) as the step; without it, or with a zero or non-finite DELTAX, throw
    `BAD_DATA`.
 7. Y: decoded values times YFACTOR (default 1).
-8. `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR. `##PEAK TABLE` and NTUPLES: skipped (no block).
+8. `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR. `##PEAK TABLE` and NTUPLES: skipped (no block); NTUPLES tables are not read in 1.x, so a file holding its spectrum
+   only there gives `NO_DATA`. A missing final `##END=` is accepted only when every data table's decoded count equals
+   the NPOINTS before it and the text ends with a line break after the last data line or another record follows (1.1.0).
 9. Limits: maxBytes default 16 MiB, maxPoints default 2,000,000 per file (counted while decoding, so a huge DUP
    count throws before allocating), DUP count bounded by remaining points. No regex with nested quantifiers.
 
@@ -108,5 +114,5 @@ owner OK, merge, tag v1.0.0.
 
 ## Then: drug-checking-app switch (its own branch and plan file)
 
-`"jcamp-reader": "github:ConK-Development/jcamp-reader#v1.0.0"`; spectrum.ts uses `readJcamp`; jcampconverter
+`"jcamp-reader": "github:ConK-Development/jcamp-reader#v1.1.0"`; spectrum.ts uses `readJcamp`; jcampconverter
 removed; CLAUDE.md Tools and docs updated; all existing scan-file tests and e2e pass unchanged.
