@@ -593,6 +593,30 @@ describe("comment records and indented labels", () => {
     expect(Array.from(b!.y)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it("drops the continuation lines of a ## comment outside a table", () => {
+    const text = [
+      "##TITLE=t",
+      "##FIRSTX=1",
+      "##LASTX=3",
+      "##= c",
+      "second line",
+      "##XYDATA=(X++(Y..Y))",
+      "1 1 2 3",
+      "##END=",
+    ].join("\n");
+    expect(readJcamp(text)[0]!.title).toBe("t");
+    const withDelta = [
+      "##TITLE=t",
+      "##DELTAX=1",
+      "##= comment",
+      "second comment line",
+      "##XYDATA=(X++(Y..Y))",
+      "5 1 2 3",
+      "##END=",
+    ].join("\n");
+    expect(Array.from(readJcamp(withDelta)[0]!.x)).toEqual([5, 6, 7]);
+  });
+
   it("reads LDRs with leading whitespace before ##", () => {
     const text = [
       "   ##TITLE=Indented",

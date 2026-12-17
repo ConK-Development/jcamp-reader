@@ -54,9 +54,9 @@ function toText(input: ArrayBuffer | Uint8Array | string, maxBytes: number): str
 }
 
 /**
- * Find the LDRs. A comment LDR (`##=`) is blanked out, so it never ends the
- * record before it (a data table continues after it). Leading whitespace
- * before `##` is allowed.
+ * Find the LDRs. Inside a data table a comment LDR (`##=`) is blanked out, so
+ * it does not end the table. Elsewhere it is its own ignored record, so its
+ * continuation lines are dropped. Leading whitespace before `##` is allowed.
  */
 function scanRecords(lines: string[]): Ldr[] {
   const records: Ldr[] = [];
@@ -67,7 +67,7 @@ function scanRecords(lines: string[]): Ldr[] {
     if (trimmed.startsWith("##")) {
       const eq = trimmed.indexOf("=");
       const label = normalise(trimmed.slice(2, eq < 0 ? undefined : eq));
-      if (label === "" && eq >= 0) {
+      if (label === "" && eq >= 0 && current && TABLE_LABELS.has(current.label)) {
         lines[i] = "";
         continue;
       }
@@ -219,6 +219,7 @@ export function readJcamp(
   let ended = false;
 
   for (const rec of records) {
+    if (rec.label === "") continue; // comment record (##=)
     let top = stack[stack.length - 1];
     // After the outermost block ended only a new ##TITLE starts something;
     // any other stray record (or a repeated ##END) is ignored.
