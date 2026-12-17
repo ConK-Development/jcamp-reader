@@ -908,3 +908,19 @@ describe("missing ##END needs a complete last line (1.1.1)", () => {
     expect(Array.from(readJcamp(text("1 10 20 30\n"))[0]!.y)).toEqual([10, 20, 30]);
   });
 });
+
+describe("header numbers reject a second numeric token (1.1.1)", () => {
+  it("throws for a grouped number such as 1 024.5 when needed", () => {
+    const e = thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: "1 024.5", lastX: 5 })));
+    expect(e.message).toContain("Invalid number in header");
+    expect(
+      thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: 1, lastX: "1 000" }))).code,
+    ).toBe("BAD_DATA");
+  });
+
+  it("still allows trailing unit text", () => {
+    for (const ok of ["4000 cm-1", "1.0 (cm-1)", "2 %", "3 /cm", "4 -ish", "5 $$ note"]) {
+      expect(readJcamp(block({ data: ["1 1 2"], firstX: ok, lastX: 9 }))).toHaveLength(1);
+    }
+  });
+});
