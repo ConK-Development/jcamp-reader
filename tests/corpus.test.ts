@@ -27,6 +27,18 @@ function listFiles(root: string): string[] {
   return out;
 }
 
+/** XY spectra with more than one point that jcampconverter 10.0.2 reads, or [] when it cannot. */
+function theirSpectra(bytes: Buffer): { x: number[]; y: number[] }[] {
+  try {
+    return convert(bytes)
+      .flatten.flatMap((entry) => entry.spectra)
+      .filter((s) => s.isXYdata)
+      .map((s) => ({ x: s.data.x as number[], y: s.data.y as number[] }));
+  } catch {
+    return [];
+  }
+}
+
 function close(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)) + 1e-300;
 }
@@ -46,19 +58,23 @@ describe.skipIf(!dir)("corpus (JCAMP_CORPUS_DIR)", () => {
         ours = readJcamp(bytes);
       } catch (e) {
         expect(e).toBeInstanceOf(JcampError);
+        // We may only reject what jcampconverter 10.0.2 cannot read as an XY
+        // spectrum. NTUPLES and PEAK TABLE-only files are skipped by design.
+        const raw = bytes.toString("latin1");
+        const plain = /##\s*(XYDATA|XYPOINTS)\s*=/i.test(raw) && !/##\s*NTUPLES/i.test(raw);
+        if (plain) {
+          const readable = theirSpectra(bytes).filter((s) => s.y.length > 1);
+          if (readable.length > 0) {
+            throw new Error(
+              `we reject a file jcampconverter reads (${readable.length} spectra): ${(e as Error).message}`,
+            );
+          }
+        }
         return;
       }
       if (/##\s*NTUPLES/i.test(bytes.toString("latin1"))) return;
 
-      let theirs: { x: number[]; y: number[] }[] = [];
-      try {
-        theirs = convert(bytes)
-          .flatten.flatMap((entry) => entry.spectra)
-          .filter((s) => s.isXYdata)
-          .map((s) => ({ x: s.data.x as number[], y: s.data.y as number[] }));
-      } catch {
-        return; // jcampconverter cannot read it: nothing to compare
-      }
+      const theirs = theirSpectra(bytes);
       if (theirs.length === 0) return;
       // jcampconverter turns NMR x in Hz into ppm (using the observe frequency and vendor offsets); we return the
       // file's own units, so for those files only y is compared.
