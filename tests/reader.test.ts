@@ -658,6 +658,13 @@ describe("content after the outermost block end", () => {
     expect(blocks[0]!.title).toBe("One");
   });
 
+  it("throws BAD_DATA for a data table after the end without a new TITLE", () => {
+    const e = thrown(() => readJcamp(`${one}##XYDATA=(X++(Y..Y))\n1 1 2\n##END=\n`));
+    expect(e.code).toBe("BAD_DATA");
+    const p = thrown(() => readJcamp(`${one}##XYPOINTS=(XY..XY)\n1 1\n`));
+    expect(p.code).toBe("BAD_DATA");
+  });
+
   it("returns every block of concatenated files", () => {
     const blocks = readJcamp(`${one}\n${two}`);
     expect(blocks.map((b) => b.title)).toEqual(["One", "Two"]);
@@ -679,6 +686,18 @@ describe("x without FIRSTX/LASTX", () => {
     const e = thrown(() => readJcamp(block({ data: ["10 1 2 3 4"] })));
     expect(e.code).toBe("BAD_DATA");
     expect(e.message).not.toMatch(/10/);
+  });
+
+  it("throws BAD_DATA when the DELTAX needed for the step is 0 or not finite", () => {
+    for (const d of ["0", "-0", "Infinity", "abc"]) {
+      const e = thrown(() => readJcamp(block({ data: ["10 1 2 3 4"], extra: [`##DELTAX=${d}`] })));
+      expect(e.code).toBe("BAD_DATA");
+    }
+  });
+
+  it("ignores a zero DELTAX when it is not needed for the step", () => {
+    const [b] = readJcamp(block({ data: ["10 1 2 3 4"], firstX: 1, lastX: 4, extra: ["##DELTAX=0"] }));
+    expect(Array.from(b!.x)).toEqual([1, 2, 3, 4]);
   });
 
   it("accepts a single point with one anchor", () => {

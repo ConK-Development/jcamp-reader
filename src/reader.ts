@@ -133,6 +133,9 @@ function buildX(
   if (idx.length === 1 && n > 1 && deltaX === undefined) {
     throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
   }
+  if (idx.length === 1 && n > 1 && (!Number.isFinite(deltaX) || deltaX === 0)) {
+    throw new JcampError("BAD_DATA", "Invalid DELTAX.");
+  }
   let step = deltaX ?? xFactor;
   let seg = 0;
   for (let i = 0; i < n; i++) {
@@ -222,8 +225,14 @@ export function readJcamp(
     if (rec.label === "") continue; // comment record (##=)
     let top = stack[stack.length - 1];
     // After the outermost block ended only a new ##TITLE starts something;
-    // any other stray record (or a repeated ##END) is ignored.
-    if (!top && ended && rec.label !== "TITLE") continue;
+    // any other stray record (or a repeated ##END) is ignored. A data table
+    // there would be dropped silently, so it is an error instead.
+    if (!top && ended && rec.label !== "TITLE") {
+      if (rec.label === "XYDATA" || rec.label === "XYPOINTS") {
+        throw new JcampError("BAD_DATA", "Data table after the block end without a ##TITLE.");
+      }
+      continue;
+    }
     if (rec.label === "END") {
       if (top?.inNtuples && normalise(stripComment(rec.value)) === "NTUPLES") {
         top.inNtuples = false;
