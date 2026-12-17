@@ -73,15 +73,22 @@ try {
     difference, is repeated until the count is reached.
   - `?` is a missing value and reads as `NaN`.
   - The first number on each line is its X (abscissa check), not a Y value.
-  - When the previous line ended with a DIF value (including DIF then DUP), the first Y of the next line repeats it
-    and is dropped.
+  - When the previous line ended with a DIF value (including DIF then DUP), the first Y of the next line repeats it.
+    It is checked against the running value and dropped; a mismatch is a `BAD_DATA` error. Integers must match
+    exactly; otherwise the tolerance is the largest of 1e-9 relative, 1e-9 of the largest |Y| so far, and an
+    absolute 1e-12. A lone wrong check on the final data line cannot be verified and is dropped.
 - x for `(X++(Y..Y))` is evenly spaced from FIRSTX to LASTX over the decoded point count. FIRSTX and LASTX are in
-  real units, so XFACTOR is not applied to them. Without FIRSTX/LASTX the line abscissae times XFACTOR are used. If
-  NPOINTS disagrees with the decoded count, the decoded count wins.
+  real units, so XFACTOR is not applied to them. Without FIRSTX/LASTX the line abscissae times XFACTOR are used; with
+  only one abscissa and several points, `##DELTAX=` gives the step, otherwise (or if DELTAX is 0 or not finite) it is
+  a `BAD_DATA` error. If NPOINTS disagrees with the decoded count, the decoded count wins.
 - y is the decoded value times YFACTOR (default 1).
 - `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR.
 - `##PEAK TABLE` and NTUPLES data are skipped (no block). A file with no spectrum at all is a `NO_DATA` error.
 - A block without `##END=` (a truncated file) is a `BAD_DATA` error.
+- Labels may be indented. A `##=` comment record is ignored (inside a data table it does not end the table; elsewhere
+  its continuation lines are dropped). `##END NTUPLES=` closes an NTUPLES section, not the block.
+- Records after the outermost `##END=` are ignored; a new `##TITLE=` starts another block. A data table there without
+  a `##TITLE=` is a `BAD_DATA` error.
 
 ## Limits
 

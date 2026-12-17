@@ -50,11 +50,15 @@ on input it cannot make sense of. Never puts file contents in an error message.
 1. Text: UTF-8 (fatal: false). Lines split on CRLF/LF/CR.
 2. LDRs: `##LABEL=value`. Normalise labels (upper case; drop spaces, dashes, slashes, underscores) so
    `##DATA TYPE`, `##DATATYPE`, `##X_UNITS` match. Text values may continue on lines until the next `##`.
-   `$$` starts a comment to end of line, on its own line or after data. Store labels in a Map (no prototype
-   pollution).
+   `$$` starts a comment to end of line, on its own line or after data. Labels may be indented (whitespace before
+   `##`). A `##=` comment record is ignored: outside a data table it is its own record, so its continuation lines
+   are dropped; inside a data table only the `##=` line is skipped and the table continues. Store labels in a Map
+   (no prototype pollution).
 3. Header numbers accept a decimal comma when there is no dot.
 4. Blocks: one block, or `##DATA TYPE=LINK` with child blocks each `##TITLE=` ... `##END=`. Children do not inherit
-   the LINK header's values. Max nesting depth 2; deeper throws.
+   the LINK header's values. Max nesting depth 2; deeper throws. Records after the outermost `##END=` are ignored,
+   except that a new `##TITLE=` starts another block; an XYDATA/XYPOINTS table there without a new TITLE throws
+   `BAD_DATA`. `##END NTUPLES=` closes an NTUPLES section and does not end the block.
 5. `##XYDATA=(X++(Y..Y))` lines, forms mixed freely on any line:
    - AFFN: numbers separated by spaces, commas or a sign (`100-5` is 100 then -5); `1.2E-3` is one number.
    - PAC: `+`/`-` start a new value.
@@ -65,10 +69,15 @@ on input it cannot make sense of. Never puts file contents in an error message.
    - `?` is a missing value: NaN, not an error.
    - The first number on each line is its X (abscissa check), not a Y.
    - DIF Y-check: when the previous line's last value was a DIF value (including "DIF then DUP"), the first Y of the
-     next line repeats it: drop it.
+     next line repeats it. It is verified against the running value and dropped; a mismatch throws `BAD_DATA`.
+     Integers must match exactly; otherwise the tolerance is the largest of 1e-9 of the two values, 1e-9 of the
+     largest |Y| so far in the table, and an absolute 1e-12. A lone wrong check on the final data line cannot be
+     verified, so it is dropped without a check.
 6. X for `(X++(Y..Y))`: evenly spaced from FIRSTX to LASTX over the decoded Y count (FIRSTX/LASTX are already in
    real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. NPOINTS that
-   disagrees with the decoded count: trust the decoded count.
+   disagrees with the decoded count: trust the decoded count. If a table has only one line abscissa and several
+   points, use `##DELTAX=` (real units) as the step; without it, or with a zero or non-finite DELTAX, throw
+   `BAD_DATA`.
 7. Y: decoded values times YFACTOR (default 1).
 8. `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR. `##PEAK TABLE` and NTUPLES: skipped (no block).
 9. Limits: maxBytes default 16 MiB, maxPoints default 2,000,000 per file (counted while decoding, so a huge DUP
