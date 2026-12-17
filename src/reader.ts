@@ -210,9 +210,13 @@ export function readJcamp(
   const budget = new PointBudget(maxPoints);
   const out: JcampBlock[] = [];
   const stack: Block[] = [];
+  let ended = false;
 
   for (const rec of records) {
     let top = stack[stack.length - 1];
+    // After the outermost block ended only a new ##TITLE starts something;
+    // any other stray record (or a repeated ##END) is ignored.
+    if (!top && ended && rec.label !== "TITLE") continue;
     if (rec.label === "END") {
       if (top?.inNtuples && normalise(stripComment(rec.value)) === "NTUPLES") {
         top.inNtuples = false;
@@ -221,6 +225,7 @@ export function readJcamp(
       if (!top) throw new JcampError("BAD_DATA", "Unexpected block end.");
       stack.pop();
       finishBlock(top, lines, budget, out);
+      if (stack.length === 0) ended = true;
       continue;
     }
     if (rec.label === "TITLE" && (!top || top.isLink)) {

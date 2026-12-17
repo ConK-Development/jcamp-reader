@@ -557,3 +557,25 @@ describe("comment records and indented labels", () => {
     expect(Array.from(b!.y)).toEqual([1, 2, 3]);
   });
 });
+
+describe("content after the outermost block end", () => {
+  const one = block({ data: ["1 1 2 3"], firstX: 1, lastX: 3, title: "One" });
+  const two = block({ data: ["1 4 5"], firstX: 1, lastX: 2, title: "Two" });
+
+  it("ignores comment records, blank and comment lines, and stray records", () => {
+    const text = `${one}##= trailing note\n\n$$ comment\n##JCAMP-DX=4.24\n##MAXY=5\n\n`;
+    const blocks = readJcamp(text);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.title).toBe("One");
+  });
+
+  it("returns every block of concatenated files", () => {
+    const blocks = readJcamp(`${one}\n${two}`);
+    expect(blocks.map((b) => b.title)).toEqual(["One", "Two"]);
+  });
+
+  it("still throws when a block is open at the end of input", () => {
+    const e = thrown(() => readJcamp(`${one}##TITLE=Three\n##XYDATA=(X++(Y..Y))\n1 1 2\n`));
+    expect(e.code).toBe("BAD_DATA");
+  });
+});
