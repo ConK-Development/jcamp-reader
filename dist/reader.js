@@ -85,8 +85,7 @@ function optionalHeader(block, name) {
         return undefined;
     }
 }
-function checkCount(block, count) {
-    const expected = optionalHeader(block, "NPOINTS");
+function checkCount(expected, count) {
     if (expected !== undefined && expected !== count) {
         throw new JcampError("BAD_DATA", `NPOINTS is ${expected} but the table holds ${count} points.`);
     }
@@ -151,9 +150,9 @@ function finishBlock(block, lines, budget, out) {
         if (table.kind === "xydata") {
             const decoded = decodeXyData(dataLines, budget);
             const n = decoded.y.length;
-            checkCount(block, n);
             if (n === 0)
                 continue;
+            checkCount(table.npoints, n);
             const xFactor = header(block, "XFACTOR") ?? 1;
             const y = decoded.y;
             for (let i = 0; i < n; i++)
@@ -163,9 +162,9 @@ function finishBlock(block, lines, budget, out) {
         }
         else {
             const { x, y } = decodeXyPoints(dataLines, budget);
-            checkCount(block, x.length);
             if (x.length === 0)
                 continue;
+            checkCount(table.npoints, x.length);
             const xFactor = header(block, "XFACTOR") ?? 1;
             for (let i = 0; i < x.length; i++) {
                 x[i] = x[i] * xFactor;
@@ -179,6 +178,7 @@ const newBlock = () => ({
     labels: new Map(),
     isLink: false,
     inNtuples: false,
+    pendingNpoints: undefined,
     tables: [],
 });
 function validateOption(value, fallback) {
@@ -248,23 +248,31 @@ export function readJcamp(input, options = {}) {
         if (TABLE_LABELS.has(rec.label)) {
             if (top.inNtuples)
                 continue;
+            // An NPOINTS before a table belongs to that table (a PEAK TABLE's is not checked).
+            const npoints = top.pendingNpoints;
+            top.pendingNpoints = undefined;
             const spec = stripComment(rec.value).replace(/\s+/g, "").toUpperCase();
             if (rec.label === "XYDATA") {
                 if (!/^\(X\+\+\([A-Z]\.\.[A-Z]\)\)$/.test(spec)) {
                     throw new JcampError("BAD_DATA", "Unsupported XYDATA layout.");
                 }
-                top.tables.push({ kind: "xydata", rec });
+                top.tables.push({ kind: "xydata", rec, npoints });
             }
             else if (rec.label === "XYPOINTS") {
                 if (spec !== "(XY..XY)") {
                     throw new JcampError("BAD_DATA", "Unsupported XYPOINTS layout.");
                 }
-                top.tables.push({ kind: "xypoints", rec });
+                top.tables.push({ kind: "xypoints", rec, npoints });
             }
             continue;
         }
+        // Labels inside an NTUPLES section describe its pages, not the block.
+        if (top.inNtuples)
+            continue;
         const value = textValue(rec, lines);
         top.labels.set(rec.label, value);
+        if (rec.label === "NPOINTS")
+            top.pendingNpoints = optionalHeader(top, "NPOINTS");
         if (rec.label === "DATATYPE" && value.toUpperCase().includes("LINK")) {
             top.isLink = true;
         }
@@ -273,10 +281,15 @@ export function readJcamp(input, options = {}) {
         const open = stack[0];
         const truncated = new JcampError("BAD_DATA", "Input ends before the block end (truncated).");
         // A missing final ##END= is accepted only for a single block whose data is
-        // complete: every table's decoded count equals a usable ##NPOINTS.
+        // complete: every table has a usable ##NPOINTS that its decoded count
+        // equals (checked in finishBlock), and the last data line is known to be
+        // whole: the text ends with a line break or another record follows it.
+        const last = open.tables[open.tables.length - 1];
+        const lineComplete = last !== undefined && (/[\r\n]$/.test(text) || last.rec !== records[records.length - 1]);
         if (stack.length !== 1 ||
-            open.tables.length === 0 ||
-            optionalHeader(open, "NPOINTS") === undefined) {
+            !last ||
+            !lineComplete ||
+            open.tables.some((t) => t.npoints === undefined)) {
             throw truncated;
         }
         try {

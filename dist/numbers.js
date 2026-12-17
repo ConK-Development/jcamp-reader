@@ -31,6 +31,8 @@ export class PointBudget {
     }
 }
 const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+/** What may follow the number token: a letter, `(`, `$$`, `%`, `/` or `-` plus a letter. */
+const TRAILING_TEXT = /^(?:[A-Za-z(%/]|\$\$|-[A-Za-z])/;
 /**
  * Parse a header number. Only the first whitespace-delimited token is read, so
  * trailing text such as `4000.0 cm-1` is ignored; a decimal comma is accepted
@@ -42,6 +44,14 @@ export function parseHeaderNumber(raw) {
     while (end < text.length && !/\s/.test(text[end]))
         end++;
     let s = text.slice(0, end);
+    // After the number only words, units or a comment may follow; a second
+    // number (`1 024.5`, `1 000`) is a grouped or misread value.
+    let next = end;
+    while (next < text.length && /\s/.test(text[next]))
+        next++;
+    if (next < text.length && !TRAILING_TEXT.test(text.slice(next, next + 2))) {
+        throw new JcampError("BAD_DATA", "Invalid number in header.");
+    }
     if (!s.includes(".") && s.includes(","))
         s = s.replace(",", ".");
     if (!HEADER_NUMBER.test(s)) {
