@@ -696,7 +696,9 @@ describe("x without FIRSTX/LASTX", () => {
   });
 
   it("ignores a zero DELTAX when it is not needed for the step", () => {
-    const [b] = readJcamp(block({ data: ["10 1 2 3 4"], firstX: 1, lastX: 4, extra: ["##DELTAX=0"] }));
+    const [b] = readJcamp(
+      block({ data: ["10 1 2 3 4"], firstX: 1, lastX: 4, extra: ["##DELTAX=0"] }),
+    );
     expect(Array.from(b!.x)).toEqual([1, 2, 3, 4]);
   });
 
