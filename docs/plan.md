@@ -77,8 +77,8 @@ on input it cannot make sense of. Never puts file contents in an error message.
    real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. NPOINTS is per table: the
    NPOINTS before each XY table must equal that table's decoded count, else `BAD_DATA` (1.1.0; fail closed); PEAK TABLE
    consumes the NPOINTS before it and NTUPLES labels are ignored.
-   Header numbers read the first token (`4000.0 cm-1` is 4000); if the next token is itself a complete number
-   (`1 024.5`, `1 000`) it throws, other trailing text (`1/CM`, `µm`, `+/- 0.1`) is ignored; an unusable header
+   Header numbers read the first token (`4000.0 cm-1` is 4000); if the next token begins with a number
+   (`1 024.5`, `1 000cm`) it throws, other trailing text (a reciprocal unit such as `1/CM`, `µm`, `+/- 0.1`) is ignored; an unusable header
    throws only when needed. If a table has only one line abscissa and several
    points, use `##DELTAX=` (real units) as the step; without it, or with a zero or non-finite DELTAX, throw
    `BAD_DATA`.
