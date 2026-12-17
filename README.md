@@ -124,10 +124,11 @@ test files (such as the IUPAC set, which carries no licence) are never committed
 
 ## Install
 
-Install from a git tag (`dist/` is committed):
+Install from a git tag (`dist/` is committed). Release tags (`v*`) are protected: they cannot be moved or
+deleted. For a dependency that cannot change under you, pin the tag's commit instead of the tag name:
 
 ```sh
-npm install github:ConK-Development/jcamp-reader#v1.0.0
+npm install github:ConK-Development/jcamp-reader#v1.1.0
 ```
 
 ## Licence
