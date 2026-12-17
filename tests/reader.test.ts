@@ -944,8 +944,24 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
     expect(Array.from(x)).toEqual([4000, 4001]);
   });
 
-  it("throws when the next token is a complete number", () => {
-    for (const bad of ["1 024.5", "1 000", "1.0 -2", "1.0 +3", "1.0 .5", "1 1e3", "1 2,5"]) {
+  it("throws when the next token begins with a number", () => {
+    const bads = [
+      "1 024.5",
+      "1 000",
+      "1.0 -2",
+      "1.0 +3",
+      "1.0 .5",
+      "1 1e3",
+      "1 2,5",
+      "1 000cm",
+      "1 000cm-1",
+      "1 000.0cm-1",
+      "1 024.5x",
+      "1 024.5;",
+      "1 1,000.5",
+      "1 2,5,6",
+    ];
+    for (const bad of bads) {
       expect(thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: bad, lastX: 9 }))).code).toBe(
         "BAD_DATA",
       );

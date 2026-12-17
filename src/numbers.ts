@@ -34,6 +34,11 @@ export class PointBudget {
   }
 }
 
+// A number at the start of a token, not followed by a digit or `/` (so `1/CM`
+// is a unit). The lookahead capture makes the number match atomic, so `1.5/x`
+// cannot backtrack to `1` and slip past the check.
+const NUMERIC_PREFIX = /^(?=([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?))\1(?![\d/])/;
+
 const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /**
@@ -46,13 +51,13 @@ export function parseHeaderNumber(raw: string): number {
   let end = 0;
   while (end < text.length && !/\s/.test(text[end] as string)) end++;
   let s = text.slice(0, end);
-  // A second complete number (`1 024.5`, `1 000`) is a grouped or misread
-  // value; any other text (units, symbols, `1/CM`, comments) may follow.
+  // A next token that begins with a number (`1 024.5`, `1 000cm`) is a grouped
+  // or misread value; other text (units, symbols, `1/CM`, comments) may follow.
   let next = end;
   while (next < text.length && /\s/.test(text[next] as string)) next++;
   let nextEnd = next;
   while (nextEnd < text.length && !/\s/.test(text[nextEnd] as string)) nextEnd++;
-  if (nextEnd > next && HEADER_NUMBER.test(text.slice(next, nextEnd).replace(/^([^.]*),/, "$1."))) {
+  if (nextEnd > next && NUMERIC_PREFIX.test(text.slice(next, nextEnd))) {
     throw new JcampError("BAD_DATA", "Invalid number in header.");
   }
   if (!s.includes(".") && s.includes(",")) s = s.replace(",", ".");
