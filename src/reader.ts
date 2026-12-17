@@ -105,6 +105,7 @@ function buildX(
   firstX: number | undefined,
   lastX: number | undefined,
   xFactor: number,
+  deltaX: number | undefined,
   lineX: readonly number[],
   lineIndex: readonly number[],
 ): Float64Array {
@@ -128,7 +129,11 @@ function buildX(
     val.push((lineX[k] as number) * xFactor);
   }
   if (idx.length === 0) throw new JcampError("BAD_DATA", "No abscissa values.");
-  let step = xFactor;
+  // One anchor cannot give a step: DELTAX (real units) or nothing.
+  if (idx.length === 1 && n > 1 && deltaX === undefined) {
+    throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+  }
+  let step = deltaX ?? xFactor;
   let seg = 0;
   for (let i = 0; i < n; i++) {
     while (seg + 1 < idx.length && i >= (idx[seg + 1] as number)) seg++;
@@ -166,6 +171,7 @@ function finishBlock(
         header(block, "FIRSTX"),
         header(block, "LASTX"),
         xFactor,
+        header(block, "DELTAX"),
         decoded.lineX,
         decoded.lineIndex,
       );

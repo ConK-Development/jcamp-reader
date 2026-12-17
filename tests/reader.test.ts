@@ -4,7 +4,7 @@ import { block, dif, dup, encodeXyData, link, sqz } from "./helpers/encode.js";
 
 /** Decode one table's Y values from raw data lines (header has no X range). */
 function ys(data: string[], extra: Partial<Parameters<typeof block>[0]> = {}): number[] {
-  const blocks = readJcamp(block({ data, ...extra }));
+  const blocks = readJcamp(block({ data, firstX: 0, lastX: 1, ...extra }));
   expect(blocks).toHaveLength(1);
   return Array.from(blocks[0]!.y);
 }
@@ -172,6 +172,8 @@ describe("header numbers and labels", () => {
   it("stores labels such as __proto__ without prototype pollution", () => {
     const text = [
       "##TITLE=Pollution test",
+      "##FIRSTX=1",
+      "##LASTX=2",
       "##__proto__=polluted",
       "##PROTO=x",
       "##CONSTRUCTOR=y",
@@ -309,7 +311,7 @@ describe("XYPOINTS, PEAK TABLE and NTUPLES", () => {
       "##END=NTUPLES",
       "##END=",
     ].join("\n");
-    const both = link([nt, block({ data: ["1 4 5"], title: "Plain" })]);
+    const both = link([nt, block({ data: ["1 4 5"], firstX: 1, lastX: 2, title: "Plain" })]);
     const blocks = readJcamp(both);
     expect(blocks).toHaveLength(1);
     expect(blocks[0]!.title).toBe("Plain");
@@ -349,7 +351,7 @@ describe("LINK files", () => {
   });
 
   it("allows a LINK with child blocks (depth 2) but nothing deeper", () => {
-    const inner = block({ data: ["1 1 2"], title: "inner" });
+    const inner = block({ data: ["1 1 2"], firstX: 1, lastX: 2, title: "inner" });
     expect(readJcamp(link([inner], "outer"))).toHaveLength(1);
     const deep = link([link([inner], "mid")], "outer");
     const e = thrown(() => readJcamp(deep));
@@ -358,7 +360,7 @@ describe("LINK files", () => {
 });
 
 describe("limits", () => {
-  const spectrum = block({ data: ["1 1 2 3 4 5 6 7 8 9 10"] });
+  const spectrum = block({ data: ["1 1 2 3 4 5 6 7 8 9 10"], firstX: 1, lastX: 10 });
 
   it("rejects input over maxBytes (string, Uint8Array, ArrayBuffer)", () => {
     expect(thrown(() => readJcamp(spectrum, { maxBytes: 20 })).code).toBe("TOO_LARGE");
@@ -390,7 +392,7 @@ describe("limits", () => {
   });
 
   it("bounds a DUP count by the remaining points", () => {
-    const text = block({ data: ["1 B C D s"] });
+    const text = block({ data: ["1 B C D s"], firstX: 1, lastX: 11 });
     expect(thrown(() => readJcamp(text, { maxPoints: 10 })).code).toBe("TOO_LARGE");
     expect(readJcamp(text, { maxPoints: 11 })[0]!.y).toHaveLength(11);
   });
@@ -577,5 +579,23 @@ describe("content after the outermost block end", () => {
   it("still throws when a block is open at the end of input", () => {
     const e = thrown(() => readJcamp(`${one}##TITLE=Three\n##XYDATA=(X++(Y..Y))\n1 1 2\n`));
     expect(e.code).toBe("BAD_DATA");
+  });
+});
+
+describe("x without FIRSTX/LASTX", () => {
+  it("uses DELTAX (real units) from the single line anchor", () => {
+    const [b] = readJcamp(block({ data: ["10 1 2 3 4"], xFactor: 2, extra: ["##DELTAX=0.5"] }));
+    expect(Array.from(b!.x)).toEqual([20, 20.5, 21, 21.5]);
+  });
+
+  it("throws BAD_DATA for one anchor, several points and no DELTAX", () => {
+    const e = thrown(() => readJcamp(block({ data: ["10 1 2 3 4"] })));
+    expect(e.code).toBe("BAD_DATA");
+    expect(e.message).not.toMatch(/10/);
+  });
+
+  it("accepts a single point with one anchor", () => {
+    const [b] = readJcamp(block({ data: ["10 7"] }));
+    expect(Array.from(b!.x)).toEqual([10]);
   });
 });
