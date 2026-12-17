@@ -433,8 +433,10 @@ describe("limits", () => {
 
   it("defaults to 16 MiB and 2,000,000 points", () => {
     expect(thrown(() => readJcamp("#".repeat(16 * 1024 * 1024 + 1))).code).toBe("TOO_LARGE");
-    const text = block({ data: ["1 B S9999999"] });
-    expect(thrown(() => readJcamp(text)).code).toBe("TOO_LARGE");
+    // "B" plus a DUP count of N is N points in total.
+    const at = (n: number): string => block({ data: [`1 B${dup(n)}`], firstX: 1, lastX: 2 });
+    expect(thrown(() => readJcamp(at(2_000_001))).code).toBe("TOO_LARGE");
+    expect(readJcamp(at(2_000_000))[0]!.y).toHaveLength(2_000_000);
   });
 });
 
