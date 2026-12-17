@@ -480,3 +480,48 @@ describe("input forms", () => {
     expect(readJcamp(padded.subarray(5, 5 + bytes.length))).toHaveLength(1);
   });
 });
+
+describe("number syntax and ReDoS", () => {
+  const long = "1".repeat(200_000);
+
+  it("rejects a long digit run with a bad tail in a header quickly", () => {
+    const text = block({ data: ["1 1 2"], firstX: `${long}x`, lastX: 5 });
+    const started = performance.now();
+    expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("rejects a long digit run with a bad tail in XYPOINTS quickly", () => {
+    const text = block({ data: [`1 ${long}x`], table: "XYPOINTS=(XY..XY)" });
+    const started = performance.now();
+    expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("keeps the same accepted header numbers", () => {
+    for (const ok of ["1", "1.", "1.5", ".5", "-1.5e+3", "1e5", "+.5E-2"]) {
+      const [b] = readJcamp(block({ data: ["1 1 2"], firstX: ok, lastX: 5 }));
+      expect(b!.x[0]).toBe(Number(ok));
+    }
+  });
+
+  it("keeps the same rejected header numbers", () => {
+    for (const bad of ["x", "1..2", "."]) {
+      expect(thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: bad, lastX: 5 }))).code).toBe(
+        "BAD_DATA",
+      );
+    }
+  });
+
+  it("keeps the same accepted and rejected XYPOINTS numbers", () => {
+    const ok = ["1", "1.", "1.5", ".5", "-1.5e+3", "1e5", "+.5E-2"];
+    const [b] = readJcamp(
+      block({ data: [ok.map((t) => `${t} ${t}`).join(" ")], table: "XYPOINTS=(XY..XY)" }),
+    );
+    expect(Array.from(b!.y)).toEqual(ok.map(Number));
+    for (const bad of ["x", "1..2", "."]) {
+      const text = block({ data: [`1 ${bad}`], table: "XYPOINTS=(XY..XY)" });
+      expect(thrown(() => readJcamp(text)).code).toBe("BAD_DATA");
+    }
+  });
+});
