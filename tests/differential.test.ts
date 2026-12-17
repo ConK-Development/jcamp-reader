@@ -126,7 +126,7 @@ describe("differential vs jcampconverter 10.0.2", () => {
       try {
         expectSame(text);
       } catch (e) {
-        throw new Error(`case ${i} failed: ${(e as Error).message}\n${text}`);
+        throw new Error(`case ${i} failed: ${(e as Error).message}\n${text}`, { cause: e });
       }
     }
   });
