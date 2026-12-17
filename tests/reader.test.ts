@@ -937,6 +937,9 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
       "1.0 +/- 0.1",
       "1.0 1/CM and 2",
       "1 +1/CM",
+      "1e5 1/s",
+      "1.0 1/\u00b5m",
+      "1.0 1/s",
     ];
     for (const ok of oks) {
       expect(readJcamp(block({ data: ["1 1 2"], firstX: ok, lastX: 9 }))).toHaveLength(1);
@@ -967,6 +970,17 @@ describe("header numbers reject a second numeric token (1.1.1)", () => {
       "1 1E3/CM",
       "1 1.5/CM",
       "1 11/CM",
+      "1 1/2",
+      "5 1/2 mm",
+      "1 +1/2",
+      "1 1/1000",
+      "1 1/0.5",
+      "1 1//CM",
+      "1 +1/+1",
+      "1 \u00bd",
+      "1 \u0663",
+      "1 \uff11\uff12",
+      "1 +\u00bd",
     ];
     for (const bad of bads) {
       expect(thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: bad, lastX: 9 }))).code).toBe(

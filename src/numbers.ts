@@ -38,8 +38,12 @@ export class PointBudget {
 // match atomic, so `1.5/x` cannot backtrack to `1` and slip past the check.
 const NUMERIC_PREFIX = /^(?=([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?))\1(?!\d)/;
 
-// The only next token allowed to start with a number: a reciprocal unit.
-const RECIPROCAL_UNIT = /^\+?1\//;
+// The only next token allowed to start with a number: a reciprocal unit, `1/`
+// followed by a letter (`1/CM`), so mixed fractions such as `1/2` stay refused.
+const RECIPROCAL_UNIT = /^\+?1\/\p{L}/u;
+
+// A number character outside ASCII (`\u00bd`, `\u0663`, fullwidth digits).
+const UNICODE_NUMBER = /^[+-]?\p{N}/u;
 
 const HEADER_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -61,7 +65,11 @@ export function parseHeaderNumber(raw: string): number {
   let nextEnd = next;
   while (nextEnd < text.length && !/\s/.test(text[nextEnd] as string)) nextEnd++;
   const nextToken = text.slice(next, nextEnd);
-  if (nextEnd > next && !RECIPROCAL_UNIT.test(nextToken) && NUMERIC_PREFIX.test(nextToken)) {
+  if (
+    nextEnd > next &&
+    !RECIPROCAL_UNIT.test(nextToken) &&
+    (NUMERIC_PREFIX.test(nextToken) || UNICODE_NUMBER.test(nextToken))
+  ) {
     throw new JcampError("BAD_DATA", "Invalid number in header.");
   }
   if (!s.includes(".") && s.includes(",")) s = s.replace(",", ".");
