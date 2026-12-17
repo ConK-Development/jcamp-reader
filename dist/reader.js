@@ -31,9 +31,9 @@ function toText(input, maxBytes) {
     return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 /**
- * Find the LDRs. A comment LDR (`##=`) is blanked out, so it never ends the
- * record before it (a data table continues after it). Leading whitespace
- * before `##` is allowed.
+ * Find the LDRs. Inside a data table a comment LDR (`##=`) is blanked out, so
+ * it does not end the table. Elsewhere it is its own ignored record, so its
+ * continuation lines are dropped. Leading whitespace before `##` is allowed.
  */
 function scanRecords(lines) {
     const records = [];
@@ -44,7 +44,7 @@ function scanRecords(lines) {
         if (trimmed.startsWith("##")) {
             const eq = trimmed.indexOf("=");
             const label = normalise(trimmed.slice(2, eq < 0 ? undefined : eq));
-            if (label === "" && eq >= 0) {
+            if (label === "" && eq >= 0 && current && TABLE_LABELS.has(current.label)) {
                 lines[i] = "";
                 continue;
             }
@@ -104,6 +104,9 @@ function buildX(n, firstX, lastX, xFactor, deltaX, lineX, lineIndex) {
     // One anchor cannot give a step: DELTAX (real units) or nothing.
     if (idx.length === 1 && n > 1 && deltaX === undefined) {
         throw new JcampError("BAD_DATA", "Cannot determine the abscissa spacing.");
+    }
+    if (idx.length === 1 && n > 1 && (!Number.isFinite(deltaX) || deltaX === 0)) {
+        throw new JcampError("BAD_DATA", "Invalid DELTAX.");
     }
     let step = deltaX ?? xFactor;
     let seg = 0;
@@ -177,11 +180,18 @@ export function readJcamp(input, options = {}) {
     const stack = [];
     let ended = false;
     for (const rec of records) {
+        if (rec.label === "")
+            continue; // comment record (##=)
         let top = stack[stack.length - 1];
         // After the outermost block ended only a new ##TITLE starts something;
-        // any other stray record (or a repeated ##END) is ignored.
-        if (!top && ended && rec.label !== "TITLE")
+        // any other stray record (or a repeated ##END) is ignored. A data table
+        // there would be dropped silently, so it is an error instead.
+        if (!top && ended && rec.label !== "TITLE") {
+            if (rec.label === "XYDATA" || rec.label === "XYPOINTS") {
+                throw new JcampError("BAD_DATA", "Data table after the block end without a ##TITLE.");
+            }
             continue;
+        }
         if (rec.label === "END") {
             if (top?.inNtuples && normalise(stripComment(rec.value)) === "NTUPLES") {
                 top.inNtuples = false;
