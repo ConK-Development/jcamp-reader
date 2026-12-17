@@ -95,7 +95,7 @@ try {
   table has a decoded count that equals the `##NPOINTS` before it is accepted as complete, provided the text ends with a line break
   or another record follows the table (otherwise the last data line may be cut). A header number whose first token is
   followed by a token that begins with a number (`1 024.5`, `1 000`, `1 000cm`) is a `BAD_DATA` error when needed;
-  other trailing text is ignored (`µm`, `+/- 0.1`), and the only exemption is a reciprocal unit beginning `1/`, such as `1/CM`.
+  other trailing text is ignored (`µm`, `+/- 0.1`), and the only exemption is a reciprocal unit, `1/` followed by a letter, such as `1/CM`.
 - Labels may be indented. A `##=` comment record is ignored (inside a data table it does not end the table; elsewhere
   its continuation lines are dropped). `##END NTUPLES=` closes an NTUPLES section, not the block.
 - Records after the outermost `##END=` are ignored; a new `##TITLE=` starts another block. A data table there without
