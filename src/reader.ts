@@ -53,23 +53,31 @@ function toText(input: ArrayBuffer | Uint8Array | string, maxBytes: number): str
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
-function scanRecords(lines: readonly string[]): Ldr[] {
+/**
+ * Find the LDRs. A comment LDR (`##=`) is blanked out, so it never ends the
+ * record before it (a data table continues after it). Leading whitespace
+ * before `##` is allowed.
+ */
+function scanRecords(lines: string[]): Ldr[] {
   const records: Ldr[] = [];
   let current: Ldr | undefined;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
-    if (line.startsWith("##")) {
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith("##")) {
+      const eq = trimmed.indexOf("=");
+      const label = normalise(trimmed.slice(2, eq < 0 ? undefined : eq));
+      if (label === "" && eq >= 0) {
+        lines[i] = "";
+        continue;
+      }
       if (current) current.end = i;
-      const eq = line.indexOf("=");
-      current =
-        eq < 0
-          ? { label: normalise(line.slice(2)), value: "", start: i + 1, end: lines.length }
-          : {
-              label: normalise(line.slice(2, eq)),
-              value: line.slice(eq + 1),
-              start: i + 1,
-              end: lines.length,
-            };
+      current = {
+        label,
+        value: eq < 0 ? "" : trimmed.slice(eq + 1),
+        start: i + 1,
+        end: lines.length,
+      };
       records.push(current);
     }
   }

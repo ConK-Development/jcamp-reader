@@ -525,3 +525,35 @@ describe("number syntax and ReDoS", () => {
     }
   });
 });
+
+describe("comment records and indented labels", () => {
+  it("does not end a data table at a ## comment record", () => {
+    const text = [
+      "##TITLE=T",
+      "##XYDATA=(X++(Y..Y))",
+      "1 1 2 3",
+      "##= a comment record",
+      "4 4 5 6",
+      "##END=",
+    ].join("\n");
+    const [b] = readJcamp(text);
+    expect(Array.from(b!.y)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("reads LDRs with leading whitespace before ##", () => {
+    const text = [
+      "   ##TITLE=Indented",
+      "\t##XUNITS=1/CM",
+      "  ##FIRSTX=1",
+      "  ##LASTX=3",
+      "  ##XYDATA=(X++(Y..Y))",
+      "1 1 2 3",
+      "  ##END=",
+    ].join("\n");
+    const [b] = readJcamp(text);
+    expect(b!.title).toBe("Indented");
+    expect(b!.xUnits).toBe("1/CM");
+    expect(Array.from(b!.x)).toEqual([1, 2, 3]);
+    expect(Array.from(b!.y)).toEqual([1, 2, 3]);
+  });
+});
