@@ -80,11 +80,17 @@ try {
 - x for `(X++(Y..Y))` is evenly spaced from FIRSTX to LASTX over the decoded point count. FIRSTX and LASTX are in
   real units, so XFACTOR is not applied to them. Without FIRSTX/LASTX the line abscissae times XFACTOR are used; with
   only one abscissa and several points, `##DELTAX=` gives the step, otherwise (or if DELTAX is 0 or not finite) it is
-  a `BAD_DATA` error. If NPOINTS disagrees with the decoded count, the decoded count wins.
+  a `BAD_DATA` error. If `##NPOINTS` is present and the decoded point count of the table differs, that is a
+  `BAD_DATA` error (this catches decimal-comma data lines and dropped lines).
 - y is the decoded value times YFACTOR (default 1).
 - `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR.
-- `##PEAK TABLE` and NTUPLES data are skipped (no block). A file with no spectrum at all is a `NO_DATA` error.
-- A block without `##END=` (a truncated file) is a `BAD_DATA` error.
+- `##PEAK TABLE` data is skipped (no block). NTUPLES tables are not read in 1.x: a file that holds its spectrum only
+  in NTUPLES gives a `NO_DATA` error. A file with no spectrum at all is a `NO_DATA` error.
+- Header numbers (FIRSTX, LASTX, XFACTOR, YFACTOR, DELTAX, NPOINTS) read the first token, so `4000.0 cm-1` is 4000. An
+  unusable value is a `BAD_DATA` error only when that header is needed; an unusable DELTAX or NPOINTS that is not
+  needed is ignored.
+- A block without `##END=` (a truncated file) is a `BAD_DATA` error, except that a single outermost block with a data
+  table whose decoded count equals its `##NPOINTS` is accepted as complete.
 - Labels may be indented. A `##=` comment record is ignored (inside a data table it does not end the table; elsewhere
   its continuation lines are dropped). `##END NTUPLES=` closes an NTUPLES section, not the block.
 - Records after the outermost `##END=` are ignored; a new `##TITLE=` starts another block. A data table there without

@@ -74,12 +74,15 @@ on input it cannot make sense of. Never puts file contents in an error message.
      largest |Y| so far in the table, and an absolute 1e-12. A lone wrong check on the final data line cannot be
      verified, so it is dropped without a check.
 6. X for `(X++(Y..Y))`: evenly spaced from FIRSTX to LASTX over the decoded Y count (FIRSTX/LASTX are already in
-   real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. NPOINTS that
-   disagrees with the decoded count: trust the decoded count. If a table has only one line abscissa and several
+   real units; XFACTOR is not applied to them). Without FIRSTX/LASTX: the line X values times XFACTOR. A present NPOINTS that
+   differs from the decoded count of an XYDATA or XYPOINTS table throws `BAD_DATA` (1.1.0; fail closed).
+   Header numbers read the first token (`4000.0 cm-1` is 4000); an unusable header throws only when needed. If a table has only one line abscissa and several
    points, use `##DELTAX=` (real units) as the step; without it, or with a zero or non-finite DELTAX, throw
    `BAD_DATA`.
 7. Y: decoded values times YFACTOR (default 1).
-8. `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR. `##PEAK TABLE` and NTUPLES: skipped (no block).
+8. `##XYPOINTS=(XY..XY)`: pairs times XFACTOR and YFACTOR. `##PEAK TABLE` and NTUPLES: skipped (no block); NTUPLES tables are not read in 1.x, so a file holding its spectrum
+   only there gives `NO_DATA`. A missing final `##END=` is accepted only for a single block whose data count equals
+   its NPOINTS (1.1.0).
 9. Limits: maxBytes default 16 MiB, maxPoints default 2,000,000 per file (counted while decoding, so a huge DUP
    count throws before allocating), DUP count bounded by remaining points. No regex with nested quantifiers.
 
