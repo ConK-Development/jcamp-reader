@@ -247,6 +247,9 @@ export function readJcamp(
 
     if (rec.label === "NTUPLES") {
       top.inNtuples = true;
+    } else if (rec.label === "ENDNTUPLES") {
+      top.inNtuples = false;
+      continue;
     }
     if (TABLE_LABELS.has(rec.label)) {
       if (top.inNtuples) continue;

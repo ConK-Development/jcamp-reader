@@ -298,8 +298,8 @@ describe("XYPOINTS, PEAK TABLE and NTUPLES", () => {
     expect(thrown(() => readJcamp(text)).code).toBe("NO_DATA");
   });
 
-  it("skips NTUPLES data and keeps other blocks", () => {
-    const nt = [
+  const ntuples = (endLine: string): string =>
+    [
       "##TITLE=NT",
       "##DATA TYPE=NMR SPECTRUM",
       "##NTUPLES=NMR SPECTRUM",
@@ -308,13 +308,31 @@ describe("XYPOINTS, PEAK TABLE and NTUPLES", () => {
       "1 1 2 3",
       "##XYDATA=(X++(Y..Y))",
       "1 9 9 9",
-      "##END=NTUPLES",
+      endLine,
+      "##FIRSTX=1",
+      "##LASTX=3",
+      "##XYDATA=(X++(Y..Y))",
+      "1 7 8 9",
       "##END=",
     ].join("\n");
-    const both = link([nt, block({ data: ["1 4 5"], firstX: 1, lastX: 2, title: "Plain" })]);
-    const blocks = readJcamp(both);
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]!.title).toBe("Plain");
+
+  it("skips NTUPLES data and keeps other blocks (##END NTUPLES=...)", () => {
+    const plain = block({ data: ["1 4 5"], firstX: 1, lastX: 2, title: "Plain" });
+    const blocks = readJcamp(link([ntuples("##END NTUPLES=NMR SPECTRUM"), plain]));
+    // The NTUPLES table is skipped; the plain table after its end is read.
+    expect(blocks.map((b) => Array.from(b.y))).toEqual([
+      [7, 8, 9],
+      [4, 5],
+    ]);
+  });
+
+  it("still accepts the old ##END=NTUPLES form", () => {
+    const plain = block({ data: ["1 4 5"], firstX: 1, lastX: 2, title: "Plain" });
+    const blocks = readJcamp(link([ntuples("##END=NTUPLES"), plain]));
+    expect(blocks.map((b) => Array.from(b.y))).toEqual([
+      [7, 8, 9],
+      [4, 5],
+    ]);
   });
 });
 
