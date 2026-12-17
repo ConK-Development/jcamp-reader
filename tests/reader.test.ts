@@ -1,0 +1,475 @@
+import { describe, expect, it } from "vitest";
+import { JcampError, readJcamp } from "../src/index.js";
+import { block, dif, dup, encodeXyData, link, sqz } from "./helpers/encode.js";
+
+/** Decode one table's Y values from raw data lines (header has no X range). */
+function ys(data: string[], extra: Partial<Parameters<typeof block>[0]> = {}): number[] {
+  const blocks = readJcamp(block({ data, ...extra }));
+  expect(blocks).toHaveLength(1);
+  return Array.from(blocks[0]!.y);
+}
+
+function thrown(fn: () => unknown): JcampError {
+  try {
+    fn();
+  } catch (e) {
+    expect(e).toBeInstanceOf(JcampError);
+    return e as JcampError;
+  }
+  throw new Error("expected a JcampError");
+}
+
+describe("compression forms alone", () => {
+  it("reads AFFN separated by spaces and commas", () => {
+    expect(ys(["1 10 20 30", "4 40,50, 60"])).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+
+  it("splits glued signs: 100-5 is 100 then -5", () => {
+    expect(ys(["1 100-5+7"])).toEqual([100, -5, 7]);
+  });
+
+  it("reads exponent numbers as one value", () => {
+    expect(ys(["1 1.2E-3 4E+2 -2.5e-1 1.5E3"])).toEqual([1.2e-3, 400, -0.25, 1500]);
+  });
+
+  it("reads PAC", () => {
+    expect(ys(["1+10+20-30+0"])).toEqual([10, 20, -30, 0]);
+  });
+
+  it("reads every SQZ digit with its sign, and multi-digit values", () => {
+    expect(ys(["1 @ A B C D E F G H I a b c d e f g h i A12 b34"])).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -2, -3, -4, -5, -6, -7, -8, -9, 112, -234,
+    ]);
+  });
+
+  it("reads every DIF digit with its sign", () => {
+    // Start at 100, then add differences.
+    const got = ys(["1 A00 % J K L M N O P Q R j k l m n o p q r"]);
+    const diffs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -2, -3, -4, -5, -6, -7, -8, -9];
+    const want = [100];
+    for (const d of diffs) want.push(want[want.length - 1]! + d);
+    expect(got.slice(0, want.length)).toEqual(want.slice(0, got.length));
+    // The line ends on a DIF value, so there is no check line: all kept.
+    expect(got).toEqual(want);
+  });
+
+  it("reads DIF with multi-digit differences", () => {
+    expect(ys(["1 A00 J23 k5"])).toEqual([100, 223, 198]);
+  });
+
+  it("DUP after SQZ repeats the value", () => {
+    expect(ys(["1 B5 U"])).toEqual([25, 25, 25]);
+  });
+
+  it("DUP after DIF repeats the difference", () => {
+    // A0 =10, J = +1, DUP V (4): three more +1
+    expect(ys(["1 A0 J V"])).toEqual([10, 11, 12, 13, 14]);
+  });
+
+  it("reads a multi-digit DUP count (S0 is 10)", () => {
+    const got = ys(["1 B S0"]);
+    expect(got).toEqual(Array(10).fill(2));
+    expect(ys(["1 B s0"])).toEqual(Array(90).fill(2));
+    expect(ys(["1 B T5"])).toEqual(Array(25).fill(2));
+  });
+});
+
+describe("mixed forms on one line", () => {
+  it("mixes AFFN, PAC, SQZ, DIF and DUP", () => {
+    // 5, 7, then PAC -3, SQZ 40, DIF +2, DUP 3 (two more +2), AFFN 9, ?
+    expect(ys(["1 5 7-3 D0 K U 9 ?"])).toEqual([5, 7, -3, 40, 42, 44, 46, 9, NaN]);
+  });
+
+  it("starts a DIF after an AFFN value", () => {
+    expect(ys(["1 100 K L"])).toEqual([100, 102, 105]);
+  });
+});
+
+describe("missing values, comments and numbers", () => {
+  it("reads ? as NaN, not an error", () => {
+    const got = ys(["1 5 ? 7"]);
+    expect(got[0]).toBe(5);
+    expect(got[1]).toBeNaN();
+    expect(got[2]).toBe(7);
+  });
+
+  it("DUP after ? repeats the missing value", () => {
+    const got = ys(["1 ? U"]);
+    expect(got).toHaveLength(3);
+    expect(got.every((v) => Number.isNaN(v))).toBe(true);
+  });
+
+  it("ignores $$ comments mid-line and on their own line", () => {
+    expect(ys(["$$ a comment line", "1 10 20 $$ trailing 99 98", "3 30 $$ more"])).toEqual([
+      10, 20, 30,
+    ]);
+  });
+
+  it("applies YFACTOR to Y", () => {
+    expect(ys(["1 10 20 30"], { yFactor: 0.5 })).toEqual([5, 10, 15]);
+  });
+});
+
+describe("header numbers and labels", () => {
+  it("accepts a decimal comma in header numbers", () => {
+    const [b] = readJcamp(
+      block({
+        data: ["1 1 2 3"],
+        firstX: "4000,5",
+        lastX: "4002,5",
+        yFactor: "0,5",
+      }),
+    );
+    expect(Array.from(b!.x)).toEqual([4000.5, 4001.5, 4002.5]);
+    expect(Array.from(b!.y)).toEqual([0.5, 1, 1.5]);
+  });
+
+  it("rejects non-numeric header numbers with a JcampError", () => {
+    const e = thrown(() => readJcamp(block({ data: ["1 1 2"], firstX: "0x10", lastX: "5" })));
+    expect(e.code).toBe("BAD_DATA");
+  });
+
+  it("normalises labels (case, spaces, dashes, underscores, slashes)", () => {
+    const text = [
+      "##title=Label test",
+      "##X_UNITS=1/CM",
+      "##Y UNITS=ABSORBANCE",
+      "##Y-FACTOR=2",
+      "##First X=10",
+      "##last/x=12",
+      "##XYDATA=(X++(Y..Y))",
+      "10 1 2 3",
+      "##END=",
+    ].join("\n");
+    const [b] = readJcamp(text);
+    expect(b).toMatchObject({
+      title: "Label test",
+      xUnits: "1/CM",
+      yUnits: "ABSORBANCE",
+    });
+    expect(Array.from(b!.x)).toEqual([10, 11, 12]);
+    expect(Array.from(b!.y)).toEqual([2, 4, 6]);
+  });
+
+  it("continues text values on following lines and strips comments", () => {
+    const text = [
+      "##TITLE=First line $$ hidden",
+      "second line",
+      "##XYDATA=(X++(Y..Y))",
+      "1 1",
+      "##END=",
+    ].join("\n");
+    expect(readJcamp(text)[0]!.title).toBe("First line\nsecond line");
+  });
+
+  it("stores labels such as __proto__ without prototype pollution", () => {
+    const text = [
+      "##TITLE=Pollution test",
+      "##__proto__=polluted",
+      "##PROTO=x",
+      "##CONSTRUCTOR=y",
+      "##$__proto__=z",
+      "##toString=q",
+      "##XYDATA=(X++(Y..Y))",
+      "1 1 2",
+      "##END=",
+    ].join("\n");
+    const blocks = readJcamp(text);
+    expect(blocks).toHaveLength(1);
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+    expect(Object.keys(Object.prototype)).toEqual([]);
+    expect(Object.keys(blocks[0]!).sort()).toEqual(["title", "x", "xUnits", "y", "yUnits"].sort());
+  });
+});
+
+describe("X axis", () => {
+  it("spaces x evenly from FIRSTX to LASTX, ascending", () => {
+    const [b] = readJcamp(block({ data: ["1 1 2 3 4 5"], firstX: 400, lastX: 800, xFactor: 2 }));
+    // XFACTOR is not applied to FIRSTX/LASTX
+    expect(Array.from(b!.x)).toEqual([400, 500, 600, 700, 800]);
+  });
+
+  it("handles descending x", () => {
+    const [b] = readJcamp(block({ data: ["1 1 2 3"], firstX: 4000, lastX: 3998 }));
+    expect(Array.from(b!.x)).toEqual([4000, 3999, 3998]);
+  });
+
+  it("uses the line abscissae times XFACTOR without FIRSTX/LASTX", () => {
+    const [b] = readJcamp(block({ data: ["10 1 2 3", "13 4 5 6"], xFactor: 2 }));
+    expect(Array.from(b!.x)).toEqual([20, 22, 24, 26, 28, 30]);
+  });
+
+  it("uses the line abscissae after a DIF check line", () => {
+    const data = encodeXyData([10, 12, 14, 16, 18, 20, 22], {
+      style: "dif",
+      perLine: 3,
+      x0: 100,
+      dx: 1,
+    });
+    const [b] = readJcamp(block({ data }));
+    expect(Array.from(b!.x)).toEqual([100, 101, 102, 103, 104, 105, 106]);
+  });
+
+  it("trusts the decoded count when NPOINTS disagrees", () => {
+    const [b] = readJcamp(block({ data: ["1 1 2 3 4"], firstX: 0, lastX: 3, npoints: 99 }));
+    expect(b!.y).toHaveLength(4);
+    expect(Array.from(b!.x)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("reads a single point", () => {
+    const [b] = readJcamp(block({ data: ["5 7"], firstX: 5, lastX: 5 }));
+    expect(Array.from(b!.x)).toEqual([5]);
+    expect(Array.from(b!.y)).toEqual([7]);
+  });
+});
+
+describe("DIF Y-check", () => {
+  const expected = [10, 12, 14, 16, 18, 20, 22, 24];
+
+  it("drops the repeated first Y after a DIF line end", () => {
+    const data = encodeXyData(expected, { style: "dif", perLine: 3, x0: 0, dx: 1 });
+    // sanity: the encoder emitted check values
+    expect(data.length).toBeGreaterThan(3);
+    expect(ys(data)).toEqual(expected);
+  });
+
+  it("drops it when the line ends with DIF then DUP", () => {
+    const data = encodeXyData(expected, {
+      style: "dif",
+      perLine: 4,
+      x0: 0,
+      dx: 1,
+      dupRuns: true,
+    });
+    expect(data.some((l) => /[S-Zs]\d*$/.test(l))).toBe(true);
+    expect(ys(data)).toEqual(expected);
+  });
+
+  it("does not drop after a non-DIF line end", () => {
+    const data = encodeXyData(expected, { style: "sqz", perLine: 3, x0: 0, dx: 1 });
+    expect(ys(data)).toEqual(expected);
+  });
+
+  it("handles a final check line", () => {
+    const data = ["0 " + sqz(100) + dif(5) + dif(-3), "2 " + sqz(102)];
+    expect(ys(data)).toEqual([100, 105, 102]);
+  });
+
+  it("keeps DUP helper output consistent", () => {
+    expect(dup(10)).toBe("S0");
+    expect(dup(9)).toBe("s");
+    expect(dup(3)).toBe("U");
+    expect(dif(-12)).toBe("j2");
+  });
+});
+
+describe("XYPOINTS, PEAK TABLE and NTUPLES", () => {
+  it("reads XYPOINTS pairs times XFACTOR and YFACTOR", () => {
+    const text = block({
+      data: ["1,10 2,20; 3 30", "4 , 40"],
+      table: "XYPOINTS=(XY..XY)",
+      xFactor: 2,
+      yFactor: 0.5,
+    });
+    const [b] = readJcamp(text);
+    expect(Array.from(b!.x)).toEqual([2, 4, 6, 8]);
+    expect(Array.from(b!.y)).toEqual([5, 10, 15, 20]);
+  });
+
+  it("rejects an odd XYPOINTS value count", () => {
+    const e = thrown(() => readJcamp(block({ data: ["1 2 3"], table: "XYPOINTS=(XY..XY)" })));
+    expect(e.code).toBe("BAD_DATA");
+  });
+
+  it("skips PEAK TABLE (no block) and reports NO_DATA when nothing else", () => {
+    const text = block({
+      data: ["100,5 200,6"],
+      table: "PEAK TABLE=(XY..XY)",
+    });
+    expect(thrown(() => readJcamp(text)).code).toBe("NO_DATA");
+  });
+
+  it("skips NTUPLES data and keeps other blocks", () => {
+    const nt = [
+      "##TITLE=NT",
+      "##DATA TYPE=NMR SPECTRUM",
+      "##NTUPLES=NMR SPECTRUM",
+      "##PAGE=N=1",
+      "##DATA TABLE=(X++(R..R)), XYDATA",
+      "1 1 2 3",
+      "##XYDATA=(X++(Y..Y))",
+      "1 9 9 9",
+      "##END=NTUPLES",
+      "##END=",
+    ].join("\n");
+    const both = link([nt, block({ data: ["1 4 5"], title: "Plain" })]);
+    const blocks = readJcamp(both);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.title).toBe("Plain");
+  });
+});
+
+describe("LINK files", () => {
+  it("returns each child in order without header leakage", () => {
+    const a = block({
+      title: "A",
+      xUnits: "1/CM",
+      yUnits: "ABSORBANCE",
+      yFactor: 10,
+      firstX: 1,
+      lastX: 3,
+      data: ["1 1 2 3"],
+    });
+    const b = block({
+      title: "B",
+      xUnits: "NANOMETERS",
+      yUnits: "TRANSMITTANCE",
+      firstX: 500,
+      lastX: 502,
+      data: ["500 4 5 6"],
+    });
+    const text = link([a, b], "Link title").replace(
+      "##BLOCKS=2",
+      "##BLOCKS=2\n##YFACTOR=1000\n##XUNITS=LEAK\n##FIRSTX=77",
+    );
+    const blocks = readJcamp(text);
+    expect(blocks.map((x) => x.title)).toEqual(["A", "B"]);
+    expect(Array.from(blocks[0]!.y)).toEqual([10, 20, 30]);
+    // B has no YFACTOR of its own: the LINK header's 1000 must not leak in
+    expect(Array.from(blocks[1]!.y)).toEqual([4, 5, 6]);
+    expect(blocks[1]!.xUnits).toBe("NANOMETERS");
+    expect(Array.from(blocks[1]!.x)).toEqual([500, 501, 502]);
+  });
+
+  it("allows a LINK with child blocks (depth 2) but nothing deeper", () => {
+    const inner = block({ data: ["1 1 2"], title: "inner" });
+    expect(readJcamp(link([inner], "outer"))).toHaveLength(1);
+    const deep = link([link([inner], "mid")], "outer");
+    const e = thrown(() => readJcamp(deep));
+    expect(e.code).toBe("BAD_DATA");
+  });
+});
+
+describe("limits", () => {
+  const spectrum = block({ data: ["1 1 2 3 4 5 6 7 8 9 10"] });
+
+  it("rejects input over maxBytes (string, Uint8Array, ArrayBuffer)", () => {
+    expect(thrown(() => readJcamp(spectrum, { maxBytes: 20 })).code).toBe("TOO_LARGE");
+    const bytes = new TextEncoder().encode(spectrum);
+    expect(thrown(() => readJcamp(bytes, { maxBytes: 20 })).code).toBe("TOO_LARGE");
+    expect(thrown(() => readJcamp(bytes.buffer as ArrayBuffer, { maxBytes: 20 })).code).toBe(
+      "TOO_LARGE",
+    );
+    expect(readJcamp(bytes, { maxBytes: bytes.byteLength })).toHaveLength(1);
+  });
+
+  it("rejects more decoded points than maxPoints", () => {
+    expect(thrown(() => readJcamp(spectrum, { maxPoints: 9 })).code).toBe("TOO_LARGE");
+    expect(readJcamp(spectrum, { maxPoints: 10 })[0]!.y).toHaveLength(10);
+  });
+
+  it("counts points per file across blocks", () => {
+    const text = link([spectrum, spectrum]);
+    expect(thrown(() => readJcamp(text, { maxPoints: 15 })).code).toBe("TOO_LARGE");
+    expect(readJcamp(text, { maxPoints: 20 })).toHaveLength(2);
+  });
+
+  it("throws on a huge DUP count before allocating", () => {
+    // 10^15 repeats would exhaust memory if allocated.
+    const text = block({ data: ["1 B S999999999999999"] });
+    const started = Date.now();
+    expect(thrown(() => readJcamp(text)).code).toBe("TOO_LARGE");
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("bounds a DUP count by the remaining points", () => {
+    const text = block({ data: ["1 B C D s"] });
+    expect(thrown(() => readJcamp(text, { maxPoints: 10 })).code).toBe("TOO_LARGE");
+    expect(readJcamp(text, { maxPoints: 11 })[0]!.y).toHaveLength(11);
+  });
+
+  it("defaults to 16 MiB and 2,000,000 points", () => {
+    expect(thrown(() => readJcamp("#".repeat(16 * 1024 * 1024 + 1))).code).toBe("TOO_LARGE");
+    const text = block({ data: ["1 B S9999999"] });
+    expect(thrown(() => readJcamp(text)).code).toBe("TOO_LARGE");
+  });
+});
+
+describe("bad input", () => {
+  const SECRET = "ZXQSECRETCONTENT";
+
+  it("throws JcampError for garbage without file content in the message", () => {
+    const inputs = [
+      "",
+      SECRET,
+      `${SECRET}\n##${SECRET}`,
+      new Uint8Array([0, 255, 254, 1, 2, 3, 35, 35, 61]),
+      `##TITLE=${SECRET}\n##XYDATA=(X++(Y..Y))\n1 ${SECRET}\n##END=`,
+      `##TITLE=${SECRET}\n##XYDATA=(X++(Y..Y))\n1 !\n##END=`,
+      `##TITLE=${SECRET}\n##XYDATA=${SECRET}\n1 1\n##END=`,
+      `##TITLE=${SECRET}\n##XYPOINTS=(${SECRET})\n1 1\n##END=`,
+      `##TITLE=${SECRET}\n##FIRSTX=${SECRET}\n##LASTX=1\n##XYDATA=(X++(Y..Y))\n1 1 2\n##END=`,
+      `##TITLE=${SECRET}\n##XYDATA=(X++(Y..Y))\n1 S3\n##END=`,
+      `##END=${SECRET}`,
+    ];
+    for (const input of inputs) {
+      const e = thrown(() => readJcamp(input));
+      expect(e.message).not.toContain(SECRET);
+      expect(["NO_DATA", "BAD_DATA", "TOO_LARGE"]).toContain(e.code);
+    }
+  });
+
+  it("throws on truncated input (no ##END)", () => {
+    const full = block({ data: ["1 1 2 3 4 5"], firstX: 1, lastX: 5 });
+    for (const cut of [10, 60, full.indexOf("##XYDATA") + 10, full.length - 8]) {
+      const e = thrown(() => readJcamp(full.slice(0, cut)));
+      expect(e).toBeInstanceOf(JcampError);
+    }
+  });
+
+  it("throws NO_DATA for a header-only file", () => {
+    const text = "##TITLE=x\n##JCAMP-DX=4.24\n##END=\n";
+    expect(thrown(() => readJcamp(text)).code).toBe("NO_DATA");
+  });
+
+  it("rejects unsupported input types", () => {
+    // @ts-expect-error deliberately wrong type
+    expect(thrown(() => readJcamp(42)).code).toBe("BAD_DATA");
+  });
+});
+
+describe("input forms", () => {
+  const data = ["1 1 2 3"];
+  const base = block({ data, firstX: 1, lastX: 3, title: "Caf\u00e9" });
+
+  it("reads string, Uint8Array and ArrayBuffer alike", () => {
+    const bytes = new TextEncoder().encode(base);
+    for (const input of [base, bytes, bytes.buffer as ArrayBuffer]) {
+      const [b] = readJcamp(input);
+      expect(b!.title).toBe("Caf\u00e9");
+      expect(Array.from(b!.y)).toEqual([1, 2, 3]);
+    }
+  });
+
+  it("handles CRLF, CR and a BOM", () => {
+    for (const eol of ["\r\n", "\r"]) {
+      expect(readJcamp(base.replace(/\n/g, eol))[0]!.y).toHaveLength(3);
+    }
+    expect(readJcamp("\uFEFF" + base)[0]!.y).toHaveLength(3);
+  });
+
+  it("does not throw on invalid UTF-8", () => {
+    const bytes = new TextEncoder().encode(base);
+    const broken = new Uint8Array(bytes.length + 1);
+    broken.set(bytes);
+    broken[bytes.length] = 0xff;
+    expect(readJcamp(broken)).toHaveLength(1);
+  });
+
+  it("reads a Uint8Array view with an offset", () => {
+    const bytes = new TextEncoder().encode(base);
+    const padded = new Uint8Array(bytes.length + 10);
+    padded.set(bytes, 5);
+    expect(readJcamp(padded.subarray(5, 5 + bytes.length))).toHaveLength(1);
+  });
+});
