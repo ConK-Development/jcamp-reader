@@ -91,8 +91,8 @@ try {
 - Header numbers (FIRSTX, LASTX, XFACTOR, YFACTOR, DELTAX, NPOINTS) read the first token, so `4000.0 cm-1` is 4000. An
   unusable value is a `BAD_DATA` error only when that header is needed; an unusable DELTAX or NPOINTS that is not
   needed is ignored.
-- A block without `##END=` (a truncated file) is a `BAD_DATA` error, except that a single outermost block with a data
-  table whose decoded count equals the `##NPOINTS` before it is accepted as complete, provided the text ends with a line break
+- A block without `##END=` (a truncated file) is a `BAD_DATA` error, except that a single outermost block whose every data
+  table has a decoded count that equals the `##NPOINTS` before it is accepted as complete, provided the text ends with a line break
   or another record follows the table (otherwise the last data line may be cut). A header number whose first token is
   followed by a second complete number (`1 024.5`, `1 000`) is a `BAD_DATA` error when needed; other trailing text
   (`1/CM`, `µm`, `+/- 0.1`) is ignored.
