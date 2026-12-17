@@ -272,6 +272,21 @@ describe("DIF Y-check", () => {
     expect(e.message).not.toMatch(/999/);
   });
 
+  it("drops a wrong check on the final lone check line", () => {
+    expect(ys(["0 " + sqz(100) + dif(5), "1 " + sqz(0)])).toEqual([100, 105]);
+    expect(ys(["0 " + sqz(100) + dif(5), "1 " + sqz(999), "", "$$ end"])).toEqual([100, 105]);
+  });
+
+  it("still throws on a wrong check in the middle of the table", () => {
+    const data = ["0 " + sqz(100) + dif(5), "1 " + sqz(999) + dif(2), "2 " + sqz(107)];
+    expect(thrown(() => readJcamp(block({ data }))).code).toBe("BAD_DATA");
+  });
+
+  it("still throws on a wrong check followed by more values on the last line", () => {
+    const data = ["0 " + sqz(100) + dif(5), "1 " + sqz(999) + dif(2)];
+    expect(thrown(() => readJcamp(block({ data }))).code).toBe("BAD_DATA");
+  });
+
   it("accepts a matching check value", () => {
     expect(ys(["0 " + sqz(100) + dif(5), "1 " + sqz(105) + dif(2)])).toEqual([100, 105, 107]);
   });

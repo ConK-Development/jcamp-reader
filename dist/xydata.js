@@ -24,6 +24,15 @@ export function decodeXyData(lines, budget) {
     let prevValue = 0;
     let lastDiff = 0;
     let lastTok = null;
+    let lastContent = -1;
+    for (let li = lines.length - 1; li >= 0; li--) {
+        const l = lines[li];
+        const c = l.indexOf("$$");
+        if ((c >= 0 ? l.slice(0, c) : l).trim() !== "") {
+            lastContent = li;
+            break;
+        }
+    }
     for (let li = 0; li < lines.length; li++) {
         const line = lines[li];
         const cut = line.indexOf("$$");
@@ -177,8 +186,12 @@ export function decodeXyData(lines, budget) {
                 // the running value; a DIF-form token is not applied to it.
                 dropNext = false;
                 if (kind === "abs") {
-                    if (!sameValue(value, prevValue))
+                    // A lone check on the last data line cannot be verified against
+                    // later data, and real writers get it wrong: drop it unchecked.
+                    const lone = li === lastContent && text.slice(i).trim() === "";
+                    if (!lone && !sameValue(value, prevValue)) {
                         throw bad(`Y-check mismatch on line ${li + 1}.`);
+                    }
                     lastTok = "abs";
                 }
                 continue;
